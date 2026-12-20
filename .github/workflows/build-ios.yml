@@ -1,0 +1,80 @@
+name: Build Sora iOS (.ipa)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Xcode toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Generate Sora.xcodeproj
+        run: xcodegen generate
+
+      - name: Run Unit Tests (SoraTests) on iOS Simulator
+        run: |
+          SIM_ID=$(xcrun simctl list devices available iPhone | grep -oE '[0-9A-F-]{36}' | head -n 1)
+          echo "Using Simulator UDID: $SIM_ID"
+          xcodebuild test \
+            -project Sora.xcodeproj \
+            -scheme Sora \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build Release App (iphoneos arm64)
+        run: |
+          xcodebuild build \
+            -project Sora.xcodeproj \
+            -scheme Sora \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO
+
+      - name: Verify Metal Shader Library & Package Sora-iOS.ipa
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/Sora.app"
+          test -d "$APP_PATH"
+          test -f "$APP_PATH/default.metallib" && echo "Verified default.metallib present"
+          mkdir -p dist/Payload
+          cp -R "$APP_PATH" dist/Payload/Sora.app
+          cd dist
+          zip -r -y ../Sora-iOS.ipa Payload
+          cd ..
+          ls -lh Sora-iOS.ipa
+          shasum -a 256 Sora-iOS.ipa
+
+      - name: Upload Sora-iOS.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sora-iOS-IPA
+          path: Sora-iOS.ipa
+          retention-days: 30
+
+      - name: Attach IPA to GitHub Release (on v* tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Sora-iOS.ipa
