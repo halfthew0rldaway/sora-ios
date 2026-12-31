@@ -53,11 +53,24 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             AD_HOC_CODE_SIGNING_ALLOWED=NO
 
-      - name: Verify Metal Shader Library & Package Sora-iOS.ipa
+      - name: Verify Info.plist, LaunchScreen & Metal Shader Library, Package Sora-iOS.ipa
         run: |
           APP_PATH="build/Build/Products/Release-iphoneos/Sora.app"
           test -d "$APP_PATH"
           test -f "$APP_PATH/default.metallib" && echo "Verified default.metallib present"
+          test -d "$APP_PATH/LaunchScreen.storyboardc" && echo "Verified LaunchScreen.storyboardc present"
+          python3 -c "
+          import plistlib
+          with open('$APP_PATH/Info.plist', 'rb') as f:
+              pl = plistlib.load(f)
+          assert pl.get('UILaunchStoryboardName') == 'LaunchScreen', f'Missing UILaunchStoryboardName: {pl}'
+          assert pl.get('UIRequiresFullScreen') is True, 'Missing UIRequiresFullScreen'
+          assert 'audio' in pl.get('UIBackgroundModes', []), 'Missing UIBackgroundModes audio'
+          assert pl.get('UIFileSharingEnabled') is True, 'Missing UIFileSharingEnabled'
+          assert pl.get('LSSupportsOpeningDocumentsInPlace') is True, 'Missing LSSupportsOpeningDocumentsInPlace'
+          assert len(pl.get('UISupportedInterfaceOrientations', [])) >= 3, 'Missing orientations'
+          print('Verified Info.plist OK:', pl.get('CFBundleShortVersionString'), pl.get('UILaunchStoryboardName'), pl.get('UIBackgroundModes'))
+          "
           mkdir -p dist/Payload
           cp -R "$APP_PATH" dist/Payload/Sora.app
           cd dist
