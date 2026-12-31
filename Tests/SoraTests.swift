@@ -182,10 +182,15 @@ final class SoraTests: XCTestCase {
         let chMinus1: UInt64 = 1 // 2 channels
         let bpsMinus1: UInt64 = 23 // 24-bit
         let totalSamples: UInt64 = 960_000
+        let srHi: UInt64 = (sr & 0x0F) << 4
+        let chBits: UInt64 = (chMinus1 & 0x07) << 1
+        let bpsHi: UInt64 = (bpsMinus1 >> 4) & 0x01
+        let bpsLo: UInt64 = (bpsMinus1 & 0x0F) << 4
+        let sampHi: UInt64 = (totalSamples >> 32) & 0x0F
         streamInfo[10] = UInt8((sr >> 12) & 0xFF)
         streamInfo[11] = UInt8((sr >> 4) & 0xFF)
-        streamInfo[12] = UInt8(((sr & 0x0F) << 4) | ((chMinus1 & 0x07) << 1) | ((bpsMinus1 >> 4) & 0x01))
-        streamInfo[13] = UInt8(((bpsMinus1 & 0x0F) << 4) | ((totalSamples >> 32) & 0x0F))
+        streamInfo[12] = UInt8(srHi | chBits | bpsHi)
+        streamInfo[13] = UInt8(bpsLo | sampHi)
         streamInfo[14] = UInt8((totalSamples >> 24) & 0xFF)
         streamInfo[15] = UInt8((totalSamples >> 16) & 0xFF)
         streamInfo[16] = UInt8((totalSamples >> 8) & 0xFF)
