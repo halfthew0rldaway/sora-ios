@@ -38,143 +38,151 @@ struct ExploreScreen: View {
         let isPlaying = viewModel.playbackState.isPlaying
         let haptics = viewModel.prefs.hapticIntensity
 
-        ZStack(alignment: .bottomTrailing) {
-            VStack(alignment: .leading, spacing: 0) {
-                // Header
-                headerBar(haptics: haptics)
+        GeometryReader { geo in
+            let m = SoraLayoutMetrics(width: geo.size.width, height: geo.size.height)
 
-                // Search Bar
-                if isSearching {
-                    HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(palette.textMuted)
-                        TextField("Search library...", text: $searchQuery)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(palette.textPrimary)
-                            .autocorrectionDisabled()
-                        if !searchQuery.isEmpty {
-                            Button {
-                                searchQuery = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(palette.textMuted)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
-                    .neumorphicInset(cornerRadius: 18)
-                    .padding(.horizontal, 22)
-                    .padding(.bottom, 8)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                }
+            ZStack(alignment: .bottomTrailing) {
+                VStack(alignment: .leading, spacing: 0) {
+                    // Header
+                    headerBar(metrics: m, haptics: haptics)
 
-                // Library Tabs + Track Count
-                if !songs.isEmpty && !isSearching {
-                    ScrollView(.horizontal, showsIndicators: false) {
+                    // Search Bar
+                    if isSearching {
                         HStack(spacing: 10) {
-                            ForEach(LibraryTab.allCases) { tab in
-                                let active = tab == viewModel.selectedTab
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: max(14, 15 * m.scale), weight: .semibold))
+                                .foregroundStyle(palette.textMuted)
+                            TextField("Search library...", text: $searchQuery)
+                                .font(.system(size: max(13, 14 * m.scale), weight: .semibold))
+                                .foregroundStyle(palette.textPrimary)
+                                .autocorrectionDisabled()
+                            if !searchQuery.isEmpty {
                                 Button {
-                                    SoraHaptics.perform(haptics, weight: 0.35)
-                                    withAnimation(.easeInOut(duration: 0.22)) {
-                                        viewModel.selectedTab = tab
-                                        selectedGroupTitle = nil
-                                        selectedGroupTracks = []
-                                    }
+                                    searchQuery = ""
                                 } label: {
-                                    Text(tab.label)
-                                        .font(.system(size: 12, weight: active ? .heavy : .semibold))
-                                        .foregroundStyle(active ? accent : palette.textSecondary)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .modifier(TabPillStyle(active: active, background: palette.background))
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(palette.textMuted)
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, max(10, 11 * m.scale))
+                        .neumorphicInset(cornerRadius: 18)
+                        .padding(.horizontal, m.horizontalPadding)
+                        .padding(.bottom, 8)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     }
 
-                    Text("\(songs.count) \(songs.count == 1 ? "TRACK" : "TRACKS")")
-                        .font(.system(size: 11, weight: .semibold))
-                        .tracking(1.0)
-                        .foregroundStyle(palette.textMuted)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 4)
-                }
-
-                // Main Content Area
-                Group {
-                    if !viewModel.hasInitialized {
-                        VStack {
-                            Spacer()
-                            Text("Loading library…")
-                                .font(.system(size: 14))
-                                .foregroundStyle(palette.textMuted)
-                            Spacer()
-                        }
-                        .frame(maxWidth: .infinity)
-                    } else if songs.isEmpty {
-                        emptyLibraryView
-                    } else if isSearching && !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        TrackListView(
-                            tracks: filteredSongs,
-                            activeTrackId: activeTrackId,
-                            isPlaying: isPlaying,
-                            hapticIntensity: haptics,
-                            showFastScroll: false,
-                            onPlay: { t in
-                                SoraHaptics.perform(haptics, weight: 0.45)
-                                viewModel.playSongFromContext(t, contextTracks: songs)
-                            },
-                            onLongPress: { t in
-                                SoraHaptics.perform(haptics, weight: 0.65)
-                                contextMenuSong = t
+                    // Library Tabs + Track Count
+                    if !songs.isEmpty && !isSearching {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: max(8, 10 * m.scale)) {
+                                ForEach(LibraryTab.allCases) { tab in
+                                    let active = tab == viewModel.selectedTab
+                                    Button {
+                                        SoraHaptics.perform(haptics, weight: 0.35)
+                                        withAnimation(.easeInOut(duration: 0.22)) {
+                                            viewModel.selectedTab = tab
+                                            selectedGroupTitle = nil
+                                            selectedGroupTracks = []
+                                        }
+                                    } label: {
+                                        Text(tab.label)
+                                            .font(.system(size: min(15, max(12, 13 * m.scale)), weight: active ? .heavy : .semibold))
+                                            .foregroundStyle(active ? accent : palette.textSecondary)
+                                            .padding(.horizontal, max(13, 15 * m.scale))
+                                            .padding(.vertical, max(8, 9 * m.scale))
+                                            .modifier(TabPillStyle(active: active, background: palette.background))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
-                        )
-                    } else if let groupTitle = selectedGroupTitle {
-                        groupDetailView(
-                            title: groupTitle,
-                            tracks: selectedGroupTracks,
-                            activeTrackId: activeTrackId,
-                            isPlaying: isPlaying,
-                            haptics: haptics
-                        )
-                    } else {
-                        tabContentView(songs: songs, activeTrackId: activeTrackId, isPlaying: isPlaying, haptics: haptics)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+                            .padding(.horizontal, m.horizontalPadding)
+                            .padding(.vertical, 6)
+                        }
 
-            // Floating Spinning Disc Button (Opens Player)
-            if !songs.isEmpty && activeTrackId != nil {
-                TimelineView(.animation(paused: !isPlaying)) { timeline in
-                    let angle = isPlaying ? (timeline.date.timeIntervalSinceReferenceDate * 90).truncatingRemainder(dividingBy: 360) : 0
-                    SoraNeuButton(size: 62, elevation: 8, action: {
-                        SoraHaptics.perform(haptics, weight: 0.6)
-                        onOpenPlayer()
-                    }) {
-                        Image(systemName: "opticaldisc.fill")
-                            .font(.system(size: 30, weight: .semibold))
-                            .foregroundStyle(palette.textPrimary)
-                            .rotationEffect(.degrees(angle))
+                        Text("\(songs.count) \(songs.count == 1 ? "TRACK" : "TRACKS")")
+                            .font(.system(size: min(13, max(10.5, 11 * m.scale)), weight: .semibold))
+                            .tracking(1.0)
+                            .foregroundStyle(palette.textMuted)
+                            .padding(.horizontal, m.horizontalPadding + 2)
+                            .padding(.vertical, 4)
                     }
-                }
-                .padding(.trailing, 24)
-                .padding(.bottom, 22)
-            }
 
-            // Long-Press Context Menu Overlay
-            if let song = contextMenuSong {
-                contextMenuOverlay(song: song, allSongs: songs, haptics: haptics)
-                    .transition(.opacity)
-                    .zIndex(30)
+                    // Main Content Area
+                    Group {
+                        if !viewModel.hasInitialized {
+                            VStack {
+                                Spacer()
+                                Text("Loading library…")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(palette.textMuted)
+                                Spacer()
+                            }
+                            .frame(maxWidth: .infinity)
+                        } else if songs.isEmpty {
+                            emptyLibraryView(metrics: m)
+                        } else if isSearching && !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            TrackListView(
+                                tracks: filteredSongs,
+                                activeTrackId: activeTrackId,
+                                isPlaying: isPlaying,
+                                hapticIntensity: haptics,
+                                metrics: m,
+                                showFastScroll: false,
+                                onPlay: { t in
+                                    SoraHaptics.perform(haptics, weight: 0.45)
+                                    viewModel.playSongFromContext(t, contextTracks: songs)
+                                },
+                                onLongPress: { t in
+                                    SoraHaptics.perform(haptics, weight: 0.65)
+                                    contextMenuSong = t
+                                }
+                            )
+                        } else if let groupTitle = selectedGroupTitle {
+                            groupDetailView(
+                                title: groupTitle,
+                                tracks: selectedGroupTracks,
+                                activeTrackId: activeTrackId,
+                                isPlaying: isPlaying,
+                                metrics: m,
+                                haptics: haptics
+                            )
+                        } else {
+                            tabContentView(songs: songs, activeTrackId: activeTrackId, isPlaying: isPlaying, metrics: m, haptics: haptics)
+                        }
+                    }
+                    .frame(maxWidth: m.contentMaxWidth, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+
+                // Floating Spinning Disc Button (Opens Player)
+                if !songs.isEmpty && activeTrackId != nil {
+                    TimelineView(.animation(paused: !isPlaying)) { timeline in
+                        let angle = isPlaying ? (timeline.date.timeIntervalSinceReferenceDate * 90).truncatingRemainder(dividingBy: 360) : 0
+                        SoraNeuButton(size: m.fabSize, elevation: 8, action: {
+                            SoraHaptics.perform(haptics, weight: 0.6)
+                            onOpenPlayer()
+                        }) {
+                            Image(systemName: "opticaldisc.fill")
+                                .font(.system(size: m.fabSize * 0.48, weight: .semibold))
+                                .foregroundStyle(palette.textPrimary)
+                                .rotationEffect(.degrees(angle))
+                        }
+                    }
+                    .padding(.trailing, m.horizontalPadding)
+                    .padding(.bottom, max(16, 20 * m.scale))
+                }
+
+                // Long-Press Context Menu Overlay
+                if let song = contextMenuSong {
+                    contextMenuOverlay(song: song, allSongs: songs, metrics: m, haptics: haptics)
+                        .transition(.opacity)
+                        .zIndex(30)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onChange(of: activeTrackId) { _, newId in
             if let id = newId, let idx = songs.firstIndex(where: { $0.id == id }) {
@@ -202,11 +210,13 @@ struct ExploreScreen: View {
 
     // MARK: - Header
 
-    private func headerBar(haptics: HapticIntensity) -> some View {
-        HStack {
+    private func headerBar(metrics m: SoraLayoutMetrics, haptics: HapticIntensity) -> some View {
+        let btnSize = m.headerButtonSize
+        let iconSize = min(20, max(15, 16.5 * m.scale))
+        return HStack {
             HStack(spacing: 10) {
                 Text("Explore")
-                    .font(.system(size: 30, weight: .bold))
+                    .font(.system(size: m.headerTitleSize, weight: .bold))
                     .tracking(-0.5)
                     .foregroundStyle(palette.textPrimary)
 
@@ -227,8 +237,8 @@ struct ExploreScreen: View {
 
             Spacer()
 
-            HStack(spacing: 8) {
-                SoraNeuButton(size: 42, isActive: isSearching, action: {
+            HStack(spacing: max(6, 8 * m.scale)) {
+                SoraNeuButton(size: btnSize, isActive: isSearching, action: {
                     SoraHaptics.perform(haptics, weight: 0.4)
                     withAnimation(.easeInOut(duration: 0.2)) {
                         isSearching.toggle()
@@ -236,16 +246,16 @@ struct ExploreScreen: View {
                     }
                 }) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: iconSize, weight: .semibold))
                         .foregroundStyle(isSearching ? accent : palette.textSecondary)
                 }
 
-                SoraNeuButton(size: 42, isEnabled: !viewModel.isScanning, action: {
+                SoraNeuButton(size: btnSize, isEnabled: !viewModel.isScanning, action: {
                     SoraHaptics.perform(haptics, weight: 0.4)
                     viewModel.refreshLibrary()
                 }) {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: iconSize, weight: .semibold))
                         .foregroundStyle(palette.textSecondary)
                 }
 
@@ -262,10 +272,10 @@ struct ExploreScreen: View {
                     }
                 } label: {
                     Image(systemName: "folder")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: iconSize, weight: .semibold))
                         .foregroundStyle(palette.textSecondary)
-                        .frame(width: 42, height: 42)
-                        .neumorphicRaised(cornerRadius: 21, elevation: 5)
+                        .frame(width: btnSize, height: btnSize)
+                        .neumorphicRaised(cornerRadius: btnSize / 2, elevation: 5)
                 }
 
                 Menu {
@@ -282,14 +292,14 @@ struct ExploreScreen: View {
                     }
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: iconSize, weight: .semibold))
                         .foregroundStyle(palette.textSecondary)
-                        .frame(width: 42, height: 42)
-                        .neumorphicRaised(cornerRadius: 21, elevation: 5)
+                        .frame(width: btnSize, height: btnSize)
+                        .neumorphicRaised(cornerRadius: btnSize / 2, elevation: 5)
                 }
             }
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, m.horizontalPadding)
         .padding(.top, 12)
         .padding(.bottom, 10)
     }
@@ -301,6 +311,7 @@ struct ExploreScreen: View {
         songs: [TrackModel],
         activeTrackId: String?,
         isPlaying: Bool,
+        metrics m: SoraLayoutMetrics,
         haptics: HapticIntensity
     ) -> some View {
         switch viewModel.selectedTab {
@@ -311,6 +322,7 @@ struct ExploreScreen: View {
                 activeTrackId: activeTrackId,
                 isPlaying: isPlaying,
                 hapticIntensity: haptics,
+                metrics: m,
                 onPlaySong: { song in
                     SoraHaptics.perform(haptics, weight: 0.55)
                     viewModel.playSongFromContext(song, contextTracks: songs)
@@ -326,6 +338,7 @@ struct ExploreScreen: View {
                 activeTrackId: activeTrackId,
                 isPlaying: isPlaying,
                 hapticIntensity: haptics,
+                metrics: m,
                 showFastScroll: true,
                 onPlay: { t in
                     SoraHaptics.perform(haptics, weight: 0.45)
@@ -337,21 +350,21 @@ struct ExploreScreen: View {
                 }
             )
         case .favorites:
-            favoritesTabView(songs: songs, activeTrackId: activeTrackId, isPlaying: isPlaying, haptics: haptics)
+            favoritesTabView(songs: songs, activeTrackId: activeTrackId, isPlaying: isPlaying, metrics: m, haptics: haptics)
         case .albums:
             let groups = Dictionary(grouping: songs) { $0.album.isEmpty ? "Single / Unknown Album" : $0.album }
                 .sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
-            groupedLibraryView(groups: groups, systemImage: "opticaldisc", haptics: haptics)
+            groupedLibraryView(groups: groups, systemImage: "opticaldisc", metrics: m, haptics: haptics)
         case .artists:
             let groups = Dictionary(grouping: songs) { $0.artist.isEmpty ? "Unknown Artist" : $0.artist }
                 .sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
-            groupedLibraryView(groups: groups, systemImage: "person.fill", haptics: haptics)
+            groupedLibraryView(groups: groups, systemImage: "person.fill", metrics: m, haptics: haptics)
         case .folders:
             let groups = Dictionary(grouping: songs) { $0.folderName.isEmpty ? "Music" : $0.folderName }
                 .sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
-            groupedLibraryView(groups: groups, systemImage: "folder.fill", haptics: haptics)
+            groupedLibraryView(groups: groups, systemImage: "folder.fill", metrics: m, haptics: haptics)
         case .playlists:
-            playlistsTabView(haptics: haptics)
+            playlistsTabView(metrics: m, haptics: haptics)
         }
     }
 
@@ -361,6 +374,7 @@ struct ExploreScreen: View {
         songs: [TrackModel],
         activeTrackId: String?,
         isPlaying: Bool,
+        metrics m: SoraLayoutMetrics,
         haptics: HapticIntensity
     ) -> some View {
         let displayed: [TrackModel] = {
@@ -411,6 +425,7 @@ struct ExploreScreen: View {
                     activeTrackId: activeTrackId,
                     isPlaying: isPlaying,
                     hapticIntensity: haptics,
+                    metrics: m,
                     showFastScroll: false,
                     onPlay: { t in
                         SoraHaptics.perform(haptics, weight: 0.45)
@@ -430,10 +445,11 @@ struct ExploreScreen: View {
     private func groupedLibraryView(
         groups: [(key: String, value: [TrackModel])],
         systemImage: String,
+        metrics m: SoraLayoutMetrics,
         haptics: HapticIntensity
     ) -> some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
+            LazyVStack(spacing: max(10, 11 * m.scale)) {
                 ForEach(groups, id: \.key) { group in
                     let cover = group.value.first(where: { !$0.coverPath.isEmpty })?.coverPath ?? ""
                     Button {
@@ -445,26 +461,26 @@ struct ExploreScreen: View {
                     } label: {
                         HStack(spacing: 14) {
                             if !cover.isEmpty {
-                                SoraCoverArt(coverPath: cover, maxPixelSize: 160, placeholderIconSize: 18)
-                                    .frame(width: 48, height: 48)
+                                SoraCoverArt(coverPath: cover, maxPixelSize: 180, placeholderIconSize: 18)
+                                    .frame(width: m.listCoverSize, height: m.listCoverSize)
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             } else {
                                 ZStack {
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                                         .fill(palette.surfaceInset)
                                     Image(systemName: systemImage)
-                                        .font(.system(size: 19))
+                                        .font(.system(size: m.listCoverSize * 0.38))
                                         .foregroundStyle(palette.textSecondary)
                                 }
-                                .frame(width: 48, height: 48)
+                                .frame(width: m.listCoverSize, height: m.listCoverSize)
                             }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(group.key)
-                                    .font(.system(size: 14, weight: .bold))
+                                    .font(.system(size: min(17, max(14, 15 * m.scale)), weight: .bold))
                                     .foregroundStyle(palette.textPrimary)
                                     .lineLimit(1)
                                 Text("\(group.value.count) \(group.value.count == 1 ? "track" : "tracks")")
-                                    .font(.system(size: 12))
+                                    .font(.system(size: min(14, max(12, 12.5 * m.scale))))
                                     .foregroundStyle(palette.textSecondary)
                             }
                             Spacer()
@@ -478,9 +494,9 @@ struct ExploreScreen: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, m.horizontalPadding)
             .padding(.top, 8)
-            .padding(.bottom, 110)
+            .padding(.bottom, m.fabSize + 48)
         }
     }
 
@@ -489,6 +505,7 @@ struct ExploreScreen: View {
         tracks: [TrackModel],
         activeTrackId: String?,
         isPlaying: Bool,
+        metrics m: SoraLayoutMetrics,
         haptics: HapticIntensity
     ) -> some View {
         let cover = tracks.first(where: { !$0.coverPath.isEmpty })?.coverPath ?? ""
@@ -553,6 +570,7 @@ struct ExploreScreen: View {
                 activeTrackId: activeTrackId,
                 isPlaying: isPlaying,
                 hapticIntensity: haptics,
+                metrics: m,
                 showFastScroll: false,
                 onPlay: { t in
                     SoraHaptics.perform(haptics, weight: 0.45)
@@ -585,7 +603,7 @@ struct ExploreScreen: View {
 
     // MARK: - Playlists Tab (with M3U Import & Export)
 
-    private func playlistsTabView(haptics: HapticIntensity) -> some View {
+    private func playlistsTabView(metrics m: SoraLayoutMetrics, haptics: HapticIntensity) -> some View {
         ScrollView {
             LazyVStack(spacing: 10) {
                 HStack(spacing: 10) {
@@ -681,70 +699,74 @@ struct ExploreScreen: View {
 
     // MARK: - Empty Library State
 
-    private var emptyLibraryView: some View {
-        VStack(spacing: 0) {
-            Spacer()
-            ZStack {
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(palette.background)
-                    .frame(width: 92, height: 92)
-                    .neumorphicRaised(cornerRadius: 28, elevation: 9)
-                Image(systemName: "folder")
-                    .font(.system(size: 34, weight: .semibold))
-                    .foregroundStyle(palette.textSecondary)
-            }
-            Text("Your library is empty")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(palette.textPrimary)
-                .padding(.top, 22)
-            Text("Pick a music folder, import FLAC/WAV/ALAC/MP3 files, or copy tracks into Files → On My iPhone → Sora.")
-                .font(.system(size: 13))
-                .foregroundStyle(palette.textSecondary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(4)
-                .padding(.horizontal, 36)
-                .padding(.top, 8)
-
-            HStack(spacing: 12) {
-                Button(action: onPickFolder) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "folder")
-                            .font(.system(size: 14, weight: .bold))
-                        Text(viewModel.isScanning ? "Scanning…" : "Choose Folder")
-                            .font(.system(size: 13, weight: .bold))
-                    }
+    private func emptyLibraryView(metrics m: SoraLayoutMetrics) -> some View {
+        let iconBox = min(116, max(86, 98 * m.scale))
+        return ScrollView(showsIndicators: false) {
+            VStack(spacing: 0) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .fill(palette.background)
+                        .frame(width: iconBox, height: iconBox)
+                        .neumorphicRaised(cornerRadius: 28, elevation: 9)
+                    Image(systemName: "folder")
+                        .font(.system(size: iconBox * 0.36, weight: .semibold))
+                        .foregroundStyle(palette.textSecondary)
+                }
+                Text("Your library is empty")
+                    .font(.system(size: min(26, max(20, 22 * m.scale)), weight: .bold))
                     .foregroundStyle(palette.textPrimary)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 13)
-                    .neumorphicRaised(cornerRadius: 999, elevation: 6)
-                }
-                .buttonStyle(.plain)
-                .disabled(viewModel.isScanning)
+                    .padding(.top, 24)
+                Text("Pick a music folder, import FLAC/WAV/ALAC/MP3 files, or copy tracks into Files → On My iPhone → Sora.")
+                    .font(.system(size: min(16, max(13, 14 * m.scale))))
+                    .foregroundStyle(palette.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(4)
+                    .padding(.horizontal, m.horizontalPadding + 10)
+                    .padding(.top, 10)
 
-                Button(action: onImportFiles) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "doc.badge.plus")
-                            .font(.system(size: 14, weight: .bold))
-                        Text("Import Files")
-                            .font(.system(size: 13, weight: .bold))
+                HStack(spacing: 12) {
+                    Button(action: onPickFolder) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "folder")
+                                .font(.system(size: 14, weight: .bold))
+                            Text(viewModel.isScanning ? "Scanning…" : "Choose Folder")
+                                .font(.system(size: min(15, max(13, 14 * m.scale)), weight: .bold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(palette.textPrimary)
+                        .padding(.horizontal, max(18, 22 * m.scale))
+                        .padding(.vertical, max(13, 14 * m.scale))
+                        .neumorphicRaised(cornerRadius: 999, elevation: 6)
                     }
-                    .foregroundStyle(accent)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 13)
-                    .neumorphicRaised(cornerRadius: 999, elevation: 6)
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.isScanning)
+
+                    Button(action: onImportFiles) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "doc.badge.plus")
+                                .font(.system(size: 14, weight: .bold))
+                            Text("Import Files")
+                                .font(.system(size: min(15, max(13, 14 * m.scale)), weight: .bold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, max(18, 22 * m.scale))
+                        .padding(.vertical, max(13, 14 * m.scale))
+                        .neumorphicRaised(cornerRadius: 999, elevation: 6)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.isScanning)
                 }
-                .buttonStyle(.plain)
-                .disabled(viewModel.isScanning)
+                .padding(.top, 26)
             }
-            .padding(.top, 24)
-            Spacer()
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, m.isCompactHeight ? 24 : 80)
         }
-        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Long-Press Context Menu & Playlist Picker
 
-    private func contextMenuOverlay(song: TrackModel, allSongs: [TrackModel], haptics: HapticIntensity) -> some View {
+    private func contextMenuOverlay(song: TrackModel, allSongs: [TrackModel], metrics m: SoraLayoutMetrics, haptics: HapticIntensity) -> some View {
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.32)
                 .ignoresSafeArea()
@@ -799,11 +821,13 @@ struct ExploreScreen: View {
             .padding(.horizontal, 20)
             .padding(.top, 22)
             .padding(.bottom, 34)
+            .frame(maxWidth: m.sheetMaxWidth)
             .background(
                 RoundedRectangle(cornerRadius: 32, style: .continuous)
                     .fill(palette.surfaceSheet)
                     .ignoresSafeArea(edges: .bottom)
             )
+            .frame(maxWidth: .infinity, alignment: .bottom)
         }
     }
 
@@ -930,6 +954,7 @@ private struct FannedCardStackView: View {
     let activeTrackId: String?
     let isPlaying: Bool
     let hapticIntensity: HapticIntensity
+    let metrics: SoraLayoutMetrics
     let onPlaySong: (TrackModel) -> Void
     let onLongPress: (TrackModel) -> Void
 
@@ -942,15 +967,19 @@ private struct FannedCardStackView: View {
         let n = songs.count
         if n > 0 {
             GeometryReader { geo in
-                let stepPt = min(92, max(66, geo.size.height / 8.2))
-                let thumbSize = min(82, max(64, geo.size.width * 0.19))
+                let stepPt = min(104, max(64, geo.size.height / (metrics.isCompactHeight ? 7.2 : 7.6)))
+                let thumbSize = metrics.cardThumbSize
+                let cardW = min(metrics.cardMaxWidth, max(260, geo.size.width - metrics.horizontalPadding * 2))
+                let playBtnSize = min(64, max(50, 56 * metrics.scale))
+                let titleSize = min(21, max(16, 17.5 * metrics.scale))
+                let artistSize = min(16, max(12.5, 13.5 * metrics.scale))
                 let centerSlot = Int(scrollPos.rounded())
 
                 ZStack {
                     // Static center neumorphic pillow backdrop
                     RoundedRectangle(cornerRadius: 32, style: .continuous)
                         .fill(palette.background)
-                        .frame(height: thumbSize + 24)
+                        .frame(width: cardW, height: thumbSize + 24)
                         .neumorphicRaised(cornerRadius: 32, elevation: 8)
                         .zIndex(10)
 
@@ -966,7 +995,7 @@ private struct FannedCardStackView: View {
                         let sc = max(0.78, 1.02 - absDist * 0.06)
                         let opacity = max(0.0, min(1.0, 1.0 - absDist * 0.24))
 
-                        HStack(spacing: 16) {
+                        HStack(spacing: max(12, 16 * metrics.scale)) {
                             // Spinning circular vinyl disc on active song
                             TimelineView(.animation(paused: !(isActiveSong && isPlaying))) { timeline in
                                 let angle = (isActiveSong && isPlaying)
@@ -983,29 +1012,29 @@ private struct FannedCardStackView: View {
                                                 endPoint: .bottomTrailing
                                             )
                                         )
-                                    SoraCoverArt(coverPath: song.coverPath, maxPixelSize: 200, placeholderIconSize: 24)
+                                    SoraCoverArt(coverPath: song.coverPath, maxPixelSize: 220, placeholderIconSize: 24)
                                         .clipShape(Circle())
                                         .padding(isActiveSong ? 2.5 : 2)
                                         .rotationEffect(.degrees(angle))
                                     Circle()
                                         .fill(palette.background)
-                                        .frame(width: 12, height: 12)
+                                        .frame(width: max(11, thumbSize * 0.16), height: max(11, thumbSize * 0.16))
                                 }
                                 .frame(width: thumbSize, height: thumbSize)
                             }
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(song.title)
-                                    .font(.system(size: 17, weight: .bold))
+                                    .font(.system(size: titleSize, weight: .bold))
                                     .foregroundStyle(isActiveSong ? accent : (isCenterSlot ? palette.textTitle : palette.textSecondary))
                                     .lineLimit(1)
                                 Text(song.artist)
-                                    .font(.system(size: 13))
+                                    .font(.system(size: artistSize))
                                     .foregroundStyle(isCenterSlot ? palette.textSecondary : palette.textMuted)
                                     .lineLimit(1)
                                 if isCenterSlot && !song.album.isEmpty {
                                     Text(song.album)
-                                        .font(.system(size: 11))
+                                        .font(.system(size: max(11, artistSize - 2)))
                                         .foregroundStyle(palette.textMuted)
                                         .lineLimit(1)
                                 }
@@ -1015,14 +1044,14 @@ private struct FannedCardStackView: View {
 
                             if isCenterSlot {
                                 let centerFade = max(0, min(1, 1.0 - absDist))
-                                SoraNeuButton(size: 54, elevation: 5, action: {
+                                SoraNeuButton(size: playBtnSize, elevation: 5, action: {
                                     onPlaySong(song)
                                 }) {
                                     if isActiveSong && isPlaying {
                                         LiveEqBars(color: accent, isPlaying: true)
                                     } else {
                                         Text("Play")
-                                            .font(.system(size: 13, weight: .semibold))
+                                            .font(.system(size: max(12.5, 13.5 * metrics.scale), weight: .semibold))
                                             .foregroundStyle(palette.textPrimary)
                                     }
                                 }
@@ -1031,6 +1060,7 @@ private struct FannedCardStackView: View {
                             }
                         }
                         .padding(12)
+                        .frame(width: cardW)
                         .contentShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
                         .onTapGesture {
                             if isCenterSlot {
@@ -1056,7 +1086,6 @@ private struct FannedCardStackView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, 16)
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 6)
@@ -1116,6 +1145,7 @@ private struct TrackListView: View {
     let activeTrackId: String?
     let isPlaying: Bool
     let hapticIntensity: HapticIntensity
+    let metrics: SoraLayoutMetrics
     let showFastScroll: Bool
     let onPlay: (TrackModel) -> Void
     let onLongPress: (TrackModel) -> Void
@@ -1166,21 +1196,21 @@ private struct TrackListView: View {
                                                 .fill(palette.background)
                                                 .frame(width: 9, height: 9)
                                         }
-                                        .frame(width: 50, height: 50)
+                                        .frame(width: metrics.listCoverSize + 2, height: metrics.listCoverSize + 2)
                                     }
                                 } else {
-                                    SoraCoverArt(coverPath: song.coverPath, maxPixelSize: 160, placeholderIconSize: 18)
-                                        .frame(width: 48, height: 48)
+                                    SoraCoverArt(coverPath: song.coverPath, maxPixelSize: 180, placeholderIconSize: 18)
+                                        .frame(width: metrics.listCoverSize, height: metrics.listCoverSize)
                                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 }
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(song.title)
-                                        .font(.system(size: 14, weight: .bold))
+                                        .font(.system(size: min(17, max(14, 15 * metrics.scale)), weight: .bold))
                                         .foregroundStyle(isActive ? accent : palette.textPrimary)
                                         .lineLimit(1)
                                     Text(song.artist)
-                                        .font(.system(size: 12))
+                                        .font(.system(size: min(14, max(12, 12.5 * metrics.scale))))
                                         .foregroundStyle(palette.textSecondary)
                                         .lineLimit(1)
                                 }
@@ -1217,10 +1247,10 @@ private struct TrackListView: View {
                             .id(song.id)
                         }
                     }
-                    .padding(.leading, 20)
-                    .padding(.trailing, sections.isEmpty ? 20 : 34)
+                    .padding(.leading, metrics.horizontalPadding)
+                    .padding(.trailing, sections.isEmpty ? metrics.horizontalPadding : metrics.horizontalPadding + 16)
                     .padding(.top, 8)
-                    .padding(.bottom, 110)
+                    .padding(.bottom, metrics.fabSize + 48)
                 }
 
                 // Editorial A-Z Fast-Scroll Rail

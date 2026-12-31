@@ -17,6 +17,8 @@ struct QueueSheet: View {
         let remainingMs = upcoming.reduce(Int64(0)) { $0 + max(0, $1.track.durationMs) }
 
         GeometryReader { geo in
+            let m = SoraLayoutMetrics(width: geo.size.width, height: geo.size.height)
+
             ZStack(alignment: .bottom) {
                 Color.black.opacity(0.36)
                     .ignoresSafeArea()
@@ -201,15 +203,16 @@ struct QueueSheet: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 22)
-            .padding(.bottom, 12)
-                .frame(maxWidth: .infinity)
-                .frame(maxHeight: geo.size.height * 0.84)
+            .padding(.bottom, max(12, geo.safeAreaInsets.bottom))
+                .frame(maxWidth: m.sheetMaxWidth)
+                .frame(maxHeight: geo.size.height * 0.86)
                 .background(
                     RoundedRectangle(cornerRadius: 32, style: .continuous)
                         .fill(palette.surfaceSheet)
                         .ignoresSafeArea(edges: .bottom)
                 )
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .alert("Save Queue as Playlist", isPresented: $showSaveDialog) {
             TextField("Playlist name", text: $playlistName)

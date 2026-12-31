@@ -44,8 +44,10 @@ struct LyricsSheet: View {
                         .foregroundStyle(palette.textSecondary)
                 }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 22)
             .padding(.vertical, 14)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
 
             Divider()
                 .overlay(palette.shadowDark.opacity(0.5))
@@ -89,6 +91,8 @@ struct LyricsSheet: View {
                             }
                             .padding(.horizontal, 22)
                             .padding(.vertical, 44)
+                            .frame(maxWidth: 720)
+                            .frame(maxWidth: .infinity)
                         }
                         .onChange(of: activeIdx) { _, newIdx in
                             if newIdx >= 0 {
@@ -175,6 +179,8 @@ struct LyricsSheet: View {
             .neumorphicRaised(cornerRadius: 24, elevation: 6)
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
         .background(palette.background.ignoresSafeArea())
     }

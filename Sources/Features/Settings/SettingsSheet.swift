@@ -14,12 +14,16 @@ struct SettingsSheet: View {
         let themeMode = viewModel.prefs.themeMode
         let sleepRemaining = viewModel.playbackState.sleepTimerRemainingMs
 
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.32)
-                .ignoresSafeArea()
-                .onTapGesture(perform: onDismiss)
+        GeometryReader { geo in
+            let m = SoraLayoutMetrics(width: geo.size.width, height: geo.size.height)
 
-            VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.32)
+                    .ignoresSafeArea()
+                    .onTapGesture(perform: onDismiss)
+
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) {
                 // Header
                 HStack {
                     Text("Settings")
@@ -150,15 +154,20 @@ struct SettingsSheet: View {
                     .font(.system(size: 11))
                     .foregroundStyle(palette.textMuted)
                     .padding(.top, 10)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 22)
+                    .padding(.bottom, max(24, geo.safeAreaInsets.bottom + 14))
+                }
+                .frame(maxWidth: m.sheetMaxWidth)
+                .frame(maxHeight: geo.size.height * 0.86)
+                .background(
+                    RoundedRectangle(cornerRadius: 32, style: .continuous)
+                        .fill(palette.surfaceSheet)
+                        .ignoresSafeArea(edges: .bottom)
+                )
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 22)
-            .padding(.bottom, 34)
-            .background(
-                RoundedRectangle(cornerRadius: 32, style: .continuous)
-                    .fill(palette.surfaceSheet)
-                    .ignoresSafeArea(edges: .bottom)
-            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
     }
 

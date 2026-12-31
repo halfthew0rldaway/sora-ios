@@ -38,7 +38,12 @@ struct SoraTurntableView: View {
 
     var body: some View {
         let isDark = palette.isDark
-        let cornerR: CGFloat = min(40, size * 0.13)
+        let unit = size / 320.0
+        let cornerR: CGFloat = min(46, max(28, size * 0.13))
+        let cornerPad: CGFloat = max(12, 16 * unit)
+        let screwSize: CGFloat = min(24, max(14, 19 * unit))
+        let ledSize: CGFloat = min(14, max(9, 11 * unit))
+        let spindleSize: CGFloat = min(13, max(8, 10 * unit))
 
         ZStack {
             // 1. Bead-Blasted Machined Plinth Deck (Metal Shader)
@@ -159,18 +164,18 @@ struct SoraTurntableView: View {
             // 4. Three Machined Slotted Corner Screws
             VStack {
                 HStack {
-                    MachinedScrewView(isDark: isDark)
+                    MachinedScrewView(isDark: isDark, screwSize: screwSize)
                     Spacer()
-                    MachinedScrewView(isDark: isDark)
+                    MachinedScrewView(isDark: isDark, screwSize: screwSize)
                 }
                 Spacer()
                 HStack {
-                    MachinedScrewView(isDark: isDark)
+                    MachinedScrewView(isDark: isDark, screwSize: screwSize)
                     Spacer()
                     // Recessed Playback Status LED (tinted by album accent, amber while scrubbing)
                     Circle()
                         .fill(isDark ? Color(hex: 0x0E1015) : Color(hex: 0xD5DAE3))
-                        .frame(width: 11, height: 11)
+                        .frame(width: ledSize, height: ledSize)
                         .overlay(
                             Circle()
                                 .fill(
@@ -178,12 +183,12 @@ struct SoraTurntableView: View {
                                         ? palette.accentAmber
                                         : (isPlaying ? accent : (isDark ? Color(hex: 0x3B4252) : Color(hex: 0xB8C0CE)))
                                 )
-                                .padding(2.2)
+                                .padding(max(1.8, ledSize * 0.2))
                         )
                         .padding(3)
                 }
             }
-            .padding(16)
+            .padding(cornerPad)
             .allowsHitTesting(false)
 
             // 5. Physical Vinyl Record Sitting on Platter (Direct Circular Scrubbing + Tap)
@@ -229,7 +234,7 @@ struct SoraTurntableView: View {
                             )
                         )
                         .overlay(Circle().stroke(Color(hex: 0x6B7280).opacity(0.5), lineWidth: 0.75))
-                        .frame(width: 10, height: 10)
+                        .frame(width: spindleSize, height: spindleSize)
                 }
                 .frame(width: labelSize, height: labelSize)
                 .rotationEffect(.degrees(vinylAngleDeg.truncatingRemainder(dividingBy: 360)))
@@ -372,6 +377,7 @@ struct SoraTurntableView: View {
 
 private struct MachinedScrewView: View {
     let isDark: Bool
+    var screwSize: CGFloat = 19
 
     var body: some View {
         ZStack {
@@ -395,14 +401,14 @@ private struct MachinedScrewView: View {
                         endPoint: .bottomTrailing
                     )
                 )
-                .padding(2.5)
+                .padding(max(1.8, screwSize * 0.13))
 
             Rectangle()
                 .fill(isDark ? Color(hex: 0x0A0C10).opacity(0.85) : Color(hex: 0x9CA3AF).opacity(0.75))
-                .frame(width: 8, height: 1.4)
+                .frame(width: screwSize * 0.42, height: max(1.1, screwSize * 0.075))
                 .rotationEffect(.degrees(45))
         }
-        .frame(width: 19, height: 19)
+        .frame(width: screwSize, height: screwSize)
     }
 }
 

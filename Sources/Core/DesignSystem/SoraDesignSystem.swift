@@ -215,3 +215,111 @@ func formatRuntimeLabel(_ totalMs: Int64) -> String {
     if totalMin > 0 { return "\(totalMin)m" }
     return "<1m"
 }
+
+// MARK: - Responsive Layout Metrics (iPhone SE -> iPhone 11 -> Pro Max -> Landscape -> iPad)
+
+struct SoraLayoutMetrics: Equatable {
+    let width: CGFloat
+    let height: CGFloat
+
+    var isLandscape: Bool { width > height && width >= 540 }
+    var isCompactWidth: Bool { width < 380 }
+    var isCompactHeight: Bool { height < 700 }
+    var isPad: Bool { min(width, height) >= 680 }
+
+    /// Smooth proportional scale factor anchored around 390pt standard iPhone width.
+    var scale: CGFloat {
+        let ref = isLandscape ? min(height / 390.0, width / 800.0) : (width / 390.0)
+        return min(max(ref, 0.84), isPad ? 1.30 : 1.14)
+    }
+
+    var horizontalPadding: CGFloat {
+        if isPad { return 36 }
+        if isCompactWidth { return 16 }
+        return min(26, max(18, width * 0.055))
+    }
+
+    var contentMaxWidth: CGFloat {
+        if isPad { return 720 }
+        return width
+    }
+
+    var sheetMaxWidth: CGFloat {
+        if isPad { return 620 }
+        if isLandscape { return min(width - 32, 600) }
+        return width
+    }
+
+    var headerTitleSize: CGFloat {
+        min(36, max(26, 30 * scale))
+    }
+
+    var headerButtonSize: CGFloat {
+        min(50, max(38, 42 * scale))
+    }
+
+    var fabSize: CGFloat {
+        min(74, max(56, 62 * scale))
+    }
+
+    var listCoverSize: CGFloat {
+        min(62, max(46, 50 * scale))
+    }
+
+    var cardStep: CGFloat {
+        min(108, max(64, height / (isCompactHeight ? 7.4 : 7.8)))
+    }
+
+    var cardThumbSize: CGFloat {
+        let basis = isPad ? min(width, 640) * 0.16 : width * 0.205
+        return min(106, max(62, basis))
+    }
+
+    var cardMaxWidth: CGFloat {
+        if isPad { return 620 }
+        if isLandscape { return min(width - 32, 580) }
+        return max(260, width - horizontalPadding * 2)
+    }
+
+    var turntableSize: CGFloat {
+        if isLandscape {
+            let cap: CGFloat = isPad ? 420 : 360
+            return min(max(185, min(height * 0.78, width * 0.44)), cap)
+        }
+        let maxHeightFrac: CGFloat = isCompactHeight ? 0.39 : 0.45
+        let cap: CGFloat = isPad ? 440 : 392
+        return min(max(200, min(width * 0.89, height * maxHeightFrac)), cap)
+    }
+
+    var playerTitleSize: CGFloat {
+        min(28, max(19, (isCompactHeight ? 20 : 24) * scale))
+    }
+
+    var playerArtistSize: CGFloat {
+        min(18, max(13, 15 * scale))
+    }
+
+    var secondaryButtonSize: CGFloat {
+        min(52, max(39, 44 * scale))
+    }
+
+    var routingPillWidth: CGFloat {
+        min(264, max(196, (isLandscape ? width * 0.28 : width * 0.58)))
+    }
+
+    var transportAuxSize: CGFloat {
+        min(54, max(40, 46 * scale))
+    }
+
+    var transportSkipSize: CGFloat {
+        min(66, max(48, 56 * scale))
+    }
+
+    var transportPlaySize: CGFloat {
+        min(88, max(66, 76 * scale))
+    }
+
+    var waveformHeight: CGFloat {
+        min(46, max(32, 38 * scale))
+    }
+}

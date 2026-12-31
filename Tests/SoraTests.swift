@@ -107,4 +107,32 @@ final class SoraTests: XCTestCase {
         XCTAssertEqual(lines[3].timeMs, 65_125)
         XCTAssertEqual(lines[3].text, "Chorus line")
     }
+
+    func testLayoutMetricsScaleResponsivelyAcrossDevices() {
+        let se = SoraLayoutMetrics(width: 375, height: 667)
+        let ip11 = SoraLayoutMetrics(width: 414, height: 896)
+        let proMax = SoraLayoutMetrics(width: 430, height: 932)
+        let landscape = SoraLayoutMetrics(width: 896, height: 414)
+        let ipad = SoraLayoutMetrics(width: 1024, height: 1366)
+
+        XCTAssertTrue(se.isCompactWidth)
+        XCTAssertTrue(se.isCompactHeight)
+        XCTAssertFalse(ip11.isCompactWidth)
+        XCTAssertFalse(ip11.isLandscape)
+        XCTAssertTrue(landscape.isLandscape)
+        XCTAssertTrue(ipad.isPad)
+
+        // Turntable grows generously from SE -> iPhone 11 -> Pro Max -> iPad
+        XCTAssertGreaterThan(ip11.turntableSize, se.turntableSize)
+        XCTAssertGreaterThanOrEqual(proMax.turntableSize, ip11.turntableSize)
+        XCTAssertGreaterThan(ipad.turntableSize, proMax.turntableSize)
+        // iPhone 11 turntable should use a large, balanced share of the 414pt screen width
+        XCTAssertGreaterThanOrEqual(ip11.turntableSize, 340)
+
+        // Card width stays safely inside screen bounds on every form factor
+        XCTAssertLessThanOrEqual(se.cardMaxWidth, se.width)
+        XCTAssertLessThanOrEqual(ip11.cardMaxWidth, ip11.width)
+        XCTAssertLessThanOrEqual(landscape.sheetMaxWidth, 600)
+        XCTAssertLessThanOrEqual(ipad.sheetMaxWidth, 620)
+    }
 }

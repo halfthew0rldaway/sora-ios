@@ -12,6 +12,7 @@ struct SoraApp: App {
     var body: some Scene {
         WindowGroup {
             SoraRootView(viewModel: viewModel)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

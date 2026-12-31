@@ -26,21 +26,17 @@ struct PlayerScreen: View {
             let progress = Float(min(1.0, max(0.0, Double(playback.positionMs) / Double(max(1, durationMs)))))
 
             GeometryReader { geo in
-                let w = geo.size.width
-                let h = geo.size.height
-                let isLandscape = w > h && w >= 540
-                let isCompactH = h < 700
+                let m = SoraLayoutMetrics(width: geo.size.width, height: geo.size.height)
 
                 ZStack {
                     palette.background.ignoresSafeArea()
 
-                    if isLandscape {
+                    if m.isLandscape {
                         VStack(spacing: 8) {
-                            playerHeader(haptics: haptics)
-                            HStack(spacing: 24) {
-                                let discSize = min(max(180, min(h * 0.74, w * 0.40)), 320)
+                            playerHeader(metrics: m, haptics: haptics)
+                            HStack(spacing: m.isPad ? 36 : 24) {
                                 SoraTurntableView(
-                                    size: discSize,
+                                    size: m.turntableSize,
                                     song: song,
                                     isPlaying: playback.isPlaying,
                                     isVisible: isVisible,
@@ -58,34 +54,34 @@ struct PlayerScreen: View {
                                 )
                                 .frame(maxWidth: .infinity)
 
-                                VStack(spacing: 12) {
-                                    trackInfoView(song: song, playback: playback, compact: true)
-                                    secondaryControlsRow(song: song, queueState: queueState, playback: playback, haptics: haptics)
+                                VStack(spacing: m.isPad ? 18 : 12) {
+                                    trackInfoView(song: song, playback: playback, metrics: m)
+                                    secondaryControlsRow(song: song, queueState: queueState, playback: playback, metrics: m, haptics: haptics)
                                     bottomControlsSection(
                                         queueState: queueState,
                                         playback: playback,
                                         progress: progress,
                                         durationMs: durationMs,
+                                        metrics: m,
                                         haptics: haptics
                                     )
                                 }
+                                .frame(maxWidth: m.isPad ? 480 : .infinity)
                                 .frame(maxWidth: .infinity)
                             }
                             .frame(maxHeight: .infinity)
                         }
-                        .padding(.horizontal, 22)
+                        .padding(.horizontal, m.horizontalPadding)
                         .padding(.vertical, 10)
                     } else {
-                        let turntableSize = min(max(196, min(w * 0.84, h * (isCompactH ? 0.36 : 0.40))), 336)
-
                         VStack(spacing: 0) {
-                            playerHeader(haptics: haptics)
+                            playerHeader(metrics: m, haptics: haptics)
 
-                            Spacer(minLength: 8)
+                            Spacer(minLength: 6)
 
-                            VStack(spacing: isCompactH ? 12 : 18) {
+                            VStack(spacing: m.isCompactHeight ? 12 : (m.isPad ? 24 : 20)) {
                                 SoraTurntableView(
-                                    size: turntableSize,
+                                    size: m.turntableSize,
                                     song: song,
                                     isPlaying: playback.isPlaying,
                                     isVisible: isVisible,
@@ -102,23 +98,26 @@ struct PlayerScreen: View {
                                     onScrubTick: { SoraHaptics.perform(haptics, weight: 0.25) }
                                 )
 
-                                trackInfoView(song: song, playback: playback, compact: isCompactH)
+                                trackInfoView(song: song, playback: playback, metrics: m)
 
-                                secondaryControlsRow(song: song, queueState: queueState, playback: playback, haptics: haptics)
+                                secondaryControlsRow(song: song, queueState: queueState, playback: playback, metrics: m, haptics: haptics)
                             }
 
-                            Spacer(minLength: 10)
+                            Spacer(minLength: 8)
 
                             bottomControlsSection(
                                 queueState: queueState,
                                 playback: playback,
                                 progress: progress,
                                 durationMs: durationMs,
+                                metrics: m,
                                 haptics: haptics
                             )
                         }
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 10)
+                        .frame(maxWidth: m.isPad ? 580 : .infinity)
+                        .padding(.horizontal, m.horizontalPadding)
+                        .padding(.vertical, m.isCompactHeight ? 6 : 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
@@ -127,35 +126,37 @@ struct PlayerScreen: View {
 
     // MARK: - Header
 
-    private func playerHeader(haptics: HapticIntensity) -> some View {
-        HStack {
-            SoraNeuButton(size: 42, action: {
+    private func playerHeader(metrics m: SoraLayoutMetrics, haptics: HapticIntensity) -> some View {
+        let btnSize = m.headerButtonSize
+        let iconSize = min(21, max(16, 17 * m.scale))
+        return HStack {
+            SoraNeuButton(size: btnSize, action: {
                 SoraHaptics.perform(haptics, weight: 0.45)
                 onBack()
             }) {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.system(size: iconSize + 1, weight: .bold))
                     .foregroundStyle(palette.textPrimary)
             }
 
             Spacer()
 
-            HStack(spacing: 10) {
-                SoraNeuButton(size: 42, action: {
+            HStack(spacing: max(8, 10 * m.scale)) {
+                SoraNeuButton(size: btnSize, action: {
                     SoraHaptics.perform(haptics, weight: 0.45)
                     onOpenDiagnostics()
                 }) {
                     Image(systemName: "waveform.path.ecg")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: iconSize, weight: .semibold))
                         .foregroundStyle(palette.accentBlue)
                 }
 
-                SoraNeuButton(size: 42, action: {
+                SoraNeuButton(size: btnSize, action: {
                     SoraHaptics.perform(haptics, weight: 0.45)
                     onOpenSettings()
                 }) {
                     Image(systemName: "gearshape")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: iconSize, weight: .semibold))
                         .foregroundStyle(palette.textPrimary)
                 }
             }
@@ -165,7 +166,7 @@ struct PlayerScreen: View {
 
     // MARK: - Track Info
 
-    private func trackInfoView(song: TrackModel, playback: PlaybackUiState, compact: Bool) -> some View {
+    private func trackInfoView(song: TrackModel, playback: PlaybackUiState, metrics m: SoraLayoutMetrics) -> some View {
         let diag = playback.diagnostics
         let sr = (diag?.sourceSampleRate ?? 0) > 0 ? (diag?.sourceSampleRate ?? 0) : song.sampleRate
         let bd = (diag?.sourceBitDepth ?? 0) > 0 ? (diag?.sourceBitDepth ?? 0) : song.bitDepth
@@ -178,18 +179,19 @@ struct PlayerScreen: View {
             return (song.album.isEmpty ? "AUDIOPHILE EDITION" : song.album.uppercased())
         }()
 
-        return VStack(spacing: 3) {
+        return VStack(spacing: 4) {
             Text(song.title)
-                .font(.system(size: compact ? 19 : 23, weight: .bold))
+                .font(.system(size: m.playerTitleSize, weight: .bold))
                 .foregroundStyle(palette.textPrimary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .multilineTextAlignment(.center)
             Text(song.artist)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: m.playerArtistSize, weight: .medium))
                 .foregroundStyle(palette.textSecondary)
                 .lineLimit(1)
             Text(badgeText)
-                .font(.system(size: 10, weight: .heavy))
+                .font(.system(size: min(12, max(9.5, 10.5 * m.scale)), weight: .heavy))
                 .tracking(1.0)
                 .foregroundStyle(playback.isBitPerfect ? palette.accentEmerald : palette.textMuted)
                 .lineLimit(1)
@@ -207,34 +209,37 @@ struct PlayerScreen: View {
         song: TrackModel,
         queueState: QueueState,
         playback: PlaybackUiState,
+        metrics m: SoraLayoutMetrics,
         haptics: HapticIntensity
     ) -> some View {
-        HStack(spacing: 14) {
-            SoraNeuButton(size: 42, elevation: 4, isActive: song.isFavorite, action: {
+        let btnSize = m.secondaryButtonSize
+        let iconSize = min(20, max(15, 16.5 * m.scale))
+        return HStack(spacing: min(22, max(10, 14 * m.scale))) {
+            SoraNeuButton(size: btnSize, elevation: 4, isActive: song.isFavorite, action: {
                 SoraHaptics.perform(haptics, weight: 0.55)
                 viewModel.toggleFavorite(song)
             }) {
                 Image(systemName: song.isFavorite ? "heart.fill" : "heart")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: iconSize, weight: .semibold))
                     .foregroundStyle(song.isFavorite ? accent : palette.textMuted)
             }
 
-            SoraNeuButton(size: 42, elevation: 4, isEnabled: !playback.isBitPerfect, action: {
+            SoraNeuButton(size: btnSize, elevation: 4, isEnabled: !playback.isBitPerfect, action: {
                 SoraHaptics.perform(haptics, weight: 0.45)
                 onOpenEq()
             }) {
                 Image(systemName: "slider.vertical.3")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: iconSize, weight: .semibold))
                     .foregroundStyle(playback.isBitPerfect ? palette.textDisabled : palette.textMuted)
             }
 
             ZStack(alignment: .topTrailing) {
-                SoraNeuButton(size: 42, elevation: 4, action: {
+                SoraNeuButton(size: btnSize, elevation: 4, action: {
                     SoraHaptics.perform(haptics, weight: 0.45)
                     onOpenQueue()
                 }) {
                     Image(systemName: "list.bullet")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: iconSize, weight: .semibold))
                         .foregroundStyle(palette.textMuted)
                 }
                 if queueState.userQueuedCount > 0 {
@@ -247,21 +252,21 @@ struct PlayerScreen: View {
                 }
             }
 
-            SoraNeuButton(size: 42, elevation: 4, action: {
+            SoraNeuButton(size: btnSize, elevation: 4, action: {
                 SoraHaptics.perform(haptics, weight: 0.45)
                 onOpenLyrics()
             }) {
                 Image(systemName: "text.alignleft")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: iconSize, weight: .semibold))
                     .foregroundStyle(palette.textMuted)
             }
 
-            SoraNeuButton(size: 42, elevation: 4, action: {
+            SoraNeuButton(size: btnSize, elevation: 4, action: {
                 SoraHaptics.perform(haptics, weight: 0.45)
                 onOpenInfo()
             }) {
                 Image(systemName: "info.circle")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: iconSize, weight: .semibold))
                     .foregroundStyle(palette.textMuted)
             }
         }
@@ -274,9 +279,13 @@ struct PlayerScreen: View {
         playback: PlaybackUiState,
         progress: Float,
         durationMs: Int64,
+        metrics m: SoraLayoutMetrics,
         haptics: HapticIntensity
     ) -> some View {
-        VStack(spacing: 10) {
+        let auxSize = m.transportAuxSize
+        let skipSize = m.transportSkipSize
+        let playSize = m.transportPlaySize
+        return VStack(spacing: m.isCompactHeight ? 8 : max(10, 12 * m.scale)) {
             // BIT-PERFECT | DSP Routing Pill
             HStack(spacing: 0) {
                 Button {
@@ -284,11 +293,11 @@ struct PlayerScreen: View {
                     viewModel.setBitPerfectMode(true)
                 } label: {
                     Text("BIT-PERFECT")
-                        .font(.system(size: 10, weight: .heavy))
+                        .font(.system(size: min(12, max(9.5, 10.5 * m.scale)), weight: .heavy))
                         .tracking(0.6)
                         .foregroundStyle(playback.isBitPerfect ? palette.accentEmerald : palette.textMuted)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
+                        .padding(.vertical, max(7, 8 * m.scale))
                         .background(
                             Group {
                                 if playback.isBitPerfect {
@@ -307,11 +316,11 @@ struct PlayerScreen: View {
                     viewModel.setBitPerfectMode(false)
                 } label: {
                     Text("DSP")
-                        .font(.system(size: 10, weight: .heavy))
+                        .font(.system(size: min(12, max(9.5, 10.5 * m.scale)), weight: .heavy))
                         .tracking(0.6)
                         .foregroundStyle(!playback.isBitPerfect ? palette.textPrimary : palette.textMuted)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
+                        .padding(.vertical, max(7, 8 * m.scale))
                         .background(
                             Group {
                                 if !playback.isBitPerfect {
@@ -326,7 +335,7 @@ struct PlayerScreen: View {
                 .buttonStyle(.plain)
             }
             .padding(4)
-            .frame(width: 204)
+            .frame(width: m.routingPillWidth)
             .neumorphicInset(cornerRadius: 22)
 
             // Tactile Volume Slider
@@ -339,72 +348,73 @@ struct PlayerScreen: View {
                 progress: progress,
                 isPlaying: playback.isPlaying && isVisible,
                 activeColor: accent,
-                inactiveColor: palette.textMuted.opacity(0.42)
+                inactiveColor: palette.textMuted.opacity(0.42),
+                barHeightLimit: m.waveformHeight
             ) { frac in
                 SoraHaptics.perform(haptics, weight: 0.35)
                 viewModel.seekToFraction(frac)
             }
 
             Text("\(formatTimeMs(playback.positionMs)) / \(formatTimeMs(durationMs))")
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .font(.system(size: min(13, max(10.5, 11.5 * m.scale)), weight: .bold, design: .monospaced))
                 .tracking(1.4)
                 .foregroundStyle(palette.textPrimary)
-                .padding(.bottom, 4)
+                .padding(.bottom, 2)
 
             // Transport Controls
             HStack {
-                SoraNeuButton(size: 44, isActive: queueState.shuffleMode == .on, action: {
+                SoraNeuButton(size: auxSize, isActive: queueState.shuffleMode == .on, action: {
                     SoraHaptics.perform(haptics, weight: 0.4)
                     viewModel.toggleShuffle()
                 }) {
                     Image(systemName: "shuffle")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: max(15, 16 * m.scale), weight: .semibold))
                         .foregroundStyle(queueState.shuffleMode == .on ? palette.accentEmerald : palette.textSecondary)
                 }
 
                 Spacer()
 
-                SoraNeuButton(size: 54, elevation: 5, action: {
+                SoraNeuButton(size: skipSize, elevation: 5, action: {
                     SoraHaptics.perform(haptics, weight: 0.55)
                     viewModel.skipPrevious()
                 }) {
                     Image(systemName: "backward.end.fill")
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(size: max(18, 20 * m.scale), weight: .semibold))
                         .foregroundStyle(palette.textSecondary)
                 }
 
                 Spacer()
 
-                SoraNeuButton(size: 74, elevation: 8, action: {
+                SoraNeuButton(size: playSize, elevation: 8, action: {
                     SoraHaptics.perform(haptics, weight: 0.85)
                     viewModel.togglePlayPause()
                 }) {
                     Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 28, weight: .bold))
+                        .font(.system(size: max(25, 29 * m.scale), weight: .bold))
                         .foregroundStyle(palette.textPrimary)
                         .contentTransition(.symbolEffect(.replace))
                 }
 
                 Spacer()
 
-                SoraNeuButton(size: 54, elevation: 5, action: {
+                SoraNeuButton(size: skipSize, elevation: 5, action: {
                     SoraHaptics.perform(haptics, weight: 0.55)
                     viewModel.skipNext()
                 }) {
                     Image(systemName: "forward.end.fill")
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(size: max(18, 20 * m.scale), weight: .semibold))
                         .foregroundStyle(palette.textSecondary)
                 }
 
                 Spacer()
 
                 ZStack(alignment: .topTrailing) {
-                    SoraNeuButton(size: 44, isActive: queueState.repeatMode != .off, action: {
+                    SoraNeuButton(size: auxSize, isActive: queueState.repeatMode != .off, action: {
                         SoraHaptics.perform(haptics, weight: 0.4)
                         viewModel.cycleRepeatMode()
                     }) {
                         Image(systemName: "repeat")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: max(15, 16 * m.scale), weight: .semibold))
                             .foregroundStyle(queueState.repeatMode != .off ? palette.accentEmerald : palette.textSecondary)
                     }
                     if queueState.repeatMode == .one {
@@ -478,6 +488,7 @@ private struct SoraWaveformScrubber: View {
     let isPlaying: Bool
     let activeColor: Color
     let inactiveColor: Color
+    var barHeightLimit: CGFloat = 34
     let onSeekFraction: (Float) -> Void
 
     @State private var scrubbing = false
@@ -493,13 +504,14 @@ private struct SoraWaveformScrubber: View {
                 let w = max(1, geo.size.width)
                 let h = geo.size.height
                 let count = soraWaveHeights.count
-                let barW: CGFloat = 4
+                let barW: CGFloat = max(3.5, min(6.0, w / CGFloat(count * 3)))
                 let spacing = max(2, (w - CGFloat(count) * barW) / CGFloat(max(1, count - 1)))
+                let scaleY = h / 32.0
 
                 Canvas { ctx, size in
                     let centerY = size.height / 2
                     for i in 0..<count {
-                        let baseH = soraWaveHeights[i] * 3.8
+                        let baseH = soraWaveHeights[i] * 3.8 * scaleY
                         let bounce = isPlaying ? (1.0 + 0.35 * sin(phase + Double(i) * 0.6)) : 1.0
                         let barH = min(size.height, max(4, baseH * CGFloat(bounce)))
                         let x = CGFloat(i) * (barW + spacing)
@@ -527,7 +539,7 @@ private struct SoraWaveformScrubber: View {
                 .frame(height: h)
             }
         }
-        .frame(height: 34)
-        .padding(.horizontal, 12)
+        .frame(height: barHeightLimit)
+        .padding(.horizontal, 10)
     }
 }

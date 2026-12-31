@@ -15,6 +15,8 @@ struct DiagnosticsSheet: View {
 
     var body: some View {
         GeometryReader { geo in
+            let m = SoraLayoutMetrics(width: geo.size.width, height: geo.size.height)
+
             ZStack(alignment: .bottom) {
                 Color.black.opacity(0.32)
                     .ignoresSafeArea()
@@ -109,14 +111,15 @@ struct DiagnosticsSheet: View {
             }
             .padding(.horizontal, 22)
             .padding(.top, 22)
-                .frame(maxWidth: .infinity)
-                .frame(height: geo.size.height * 0.82)
+                .frame(maxWidth: m.sheetMaxWidth)
+                .frame(height: geo.size.height * 0.84)
                 .background(
                     RoundedRectangle(cornerRadius: 36, style: .continuous)
                         .fill(palette.background)
                         .ignoresSafeArea(edges: .bottom)
                 )
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
     }
 
@@ -390,50 +393,59 @@ struct AudioStreamInfoSheet: View {
             ("AUDIO ROUTING", isBitPerfect ? "Bit-Perfect CoreAudio" : "DSP Native")
         ]
 
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.32)
-                .ignoresSafeArea()
-                .onTapGesture(perform: onDismiss)
+        GeometryReader { geo in
+            let m = SoraLayoutMetrics(width: geo.size.width, height: geo.size.height)
 
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("Audio Stream")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(palette.textPrimary)
-                    Spacer()
-                    SoraNeuButton(size: 38, action: onDismiss) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(palette.textSecondary)
-                    }
-                }
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.32)
+                    .ignoresSafeArea()
+                    .onTapGesture(perform: onDismiss)
 
-                VStack(spacing: 10) {
-                    ForEach(rows, id: \.0) { label, value in
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 14) {
                         HStack {
-                            Text(label)
-                                .font(.system(size: 10, weight: .bold))
-                                .tracking(1.0)
-                                .foregroundStyle(palette.textSecondary)
+                            Text("Audio Stream")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(palette.textPrimary)
                             Spacer()
-                            Text(value)
-                                .font(.system(size: 12, weight: .bold, design: .monospaced))
-                                .foregroundStyle(label == "AUDIO ROUTING" && isBitPerfect ? palette.accentEmerald : palette.textPrimary)
+                            SoraNeuButton(size: 38, action: onDismiss) {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(palette.textSecondary)
+                            }
                         }
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 14)
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.background))
+
+                        VStack(spacing: 10) {
+                            ForEach(rows, id: \.0) { label, value in
+                                HStack {
+                                    Text(label)
+                                        .font(.system(size: 10, weight: .bold))
+                                        .tracking(1.0)
+                                        .foregroundStyle(palette.textSecondary)
+                                    Spacer()
+                                    Text(value)
+                                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(label == "AUDIO ROUTING" && isBitPerfect ? palette.accentEmerald : palette.textPrimary)
+                                }
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 14)
+                                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.background))
+                            }
+                        }
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 22)
+                    .padding(.bottom, max(24, geo.safeAreaInsets.bottom + 14))
                 }
+                .frame(maxWidth: m.sheetMaxWidth)
+                .frame(maxHeight: geo.size.height * 0.80)
+                .background(
+                    RoundedRectangle(cornerRadius: 32, style: .continuous)
+                        .fill(palette.surfaceSheet)
+                        .ignoresSafeArea(edges: .bottom)
+                )
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 22)
-            .padding(.bottom, 34)
-            .background(
-                RoundedRectangle(cornerRadius: 32, style: .continuous)
-                    .fill(palette.surfaceSheet)
-                    .ignoresSafeArea(edges: .bottom)
-            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
     }
 }

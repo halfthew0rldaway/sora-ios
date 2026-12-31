@@ -16,6 +16,9 @@ struct EqualizerSheet: View {
         let haptics = viewModel.prefs.hapticIntensity
 
         GeometryReader { geo in
+            let m = SoraLayoutMetrics(width: geo.size.width, height: geo.size.height)
+            let sliderHeight = min(240, max(145, geo.size.height * 0.25))
+
             ZStack(alignment: .bottom) {
                 Color.black.opacity(0.32)
                     .ignoresSafeArea()
@@ -86,7 +89,7 @@ struct EqualizerSheet: View {
                             }
                         }
                     }
-                    .frame(height: 175)
+                    .frame(height: sliderHeight)
                     .padding(.horizontal, 4)
 
                     // Preamp
@@ -182,16 +185,17 @@ struct EqualizerSheet: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 22)
-                .padding(.bottom, 32)
+                .padding(.bottom, max(24, geo.safeAreaInsets.bottom + 14))
             }
-                .frame(maxWidth: .infinity)
-                .frame(maxHeight: geo.size.height * 0.82)
+                .frame(maxWidth: m.sheetMaxWidth)
+                .frame(maxHeight: geo.size.height * 0.86)
                 .background(
                     RoundedRectangle(cornerRadius: 32, style: .continuous)
                         .fill(palette.surfaceSheet)
                         .ignoresSafeArea(edges: .bottom)
                 )
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
     }
 }
