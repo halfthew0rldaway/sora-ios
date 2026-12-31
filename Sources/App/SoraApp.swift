@@ -211,52 +211,61 @@ struct SoraRootView: View {
                 viewModel.onAppBackgrounded()
             }
         }
-        .background {
-            // Separate hidden host views so iOS SwiftUI never drops stacked fileImporter/fileExporter sheets
-            Color.clear
-                .fileImporter(
-                    isPresented: $showFolderPicker,
-                    allowedContentTypes: [.folder],
-                    allowsMultipleSelection: false
-                ) { result in
-                    if case .success(let urls) = result, let first = urls.first {
+        .sheet(isPresented: $showFolderPicker) {
+            SoraDocumentPicker(
+                contentTypes: SoraPickerTypes.folders,
+                allowsMultipleSelection: false,
+                asCopy: false,
+                onPick: { urls in
+                    showFolderPicker = false
+                    if let first = urls.first {
                         viewModel.onFolderPicked(first)
                     }
-                }
-            Color.clear
-                .fileImporter(
-                    isPresented: $showAudioFilePicker,
-                    allowedContentTypes: [.audio],
-                    allowsMultipleSelection: true
-                ) { result in
-                    if case .success(let urls) = result {
-                        viewModel.onAudioFilesImported(urls)
-                    }
-                }
-            Color.clear
-                .fileImporter(
-                    isPresented: $showM3UImporter,
-                    allowedContentTypes: [.m3uPlaylist, .plainText, .data],
-                    allowsMultipleSelection: false
-                ) { result in
-                    if case .success(let urls) = result, let first = urls.first {
+                },
+                onCancel: { showFolderPicker = false }
+            )
+            .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showAudioFilePicker) {
+            SoraDocumentPicker(
+                contentTypes: SoraPickerTypes.audioFiles,
+                allowsMultipleSelection: true,
+                asCopy: true,
+                onPick: { urls in
+                    showAudioFilePicker = false
+                    viewModel.onAudioFilesImported(urls)
+                },
+                onCancel: { showAudioFilePicker = false }
+            )
+            .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showM3UImporter) {
+            SoraDocumentPicker(
+                contentTypes: SoraPickerTypes.playlists,
+                allowsMultipleSelection: false,
+                asCopy: true,
+                onPick: { urls in
+                    showM3UImporter = false
+                    if let first = urls.first {
                         viewModel.importPlaylistFromM3U(first)
                     }
-                }
-            Color.clear
-                .fileExporter(
-                    isPresented: $viewModel.exportingM3U,
-                    document: viewModel.exportM3UDocument,
-                    contentType: .m3uPlaylist,
-                    defaultFilename: viewModel.exportM3UFilename
-                ) { result in
-                    switch result {
-                    case .success:
-                        viewModel.showToast("Exported \(viewModel.exportM3UFilename)")
-                    case .failure(let err):
-                        viewModel.showToast("Export failed: \(err.localizedDescription)")
-                    }
-                }
+                },
+                onCancel: { showM3UImporter = false }
+            )
+            .ignoresSafeArea()
+        }
+        .fileExporter(
+            isPresented: $viewModel.exportingM3U,
+            document: viewModel.exportM3UDocument,
+            contentType: .m3uPlaylist,
+            defaultFilename: viewModel.exportM3UFilename
+        ) { result in
+            switch result {
+            case .success:
+                viewModel.showToast("Exported \(viewModel.exportM3UFilename)")
+            case .failure(let err):
+                viewModel.showToast("Export failed: \(err.localizedDescription)")
+            }
         }
     }
 }

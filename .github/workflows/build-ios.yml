@@ -69,7 +69,9 @@ jobs:
           assert pl.get('UIFileSharingEnabled') is True, 'Missing UIFileSharingEnabled'
           assert pl.get('LSSupportsOpeningDocumentsInPlace') is True, 'Missing LSSupportsOpeningDocumentsInPlace'
           assert len(pl.get('UISupportedInterfaceOrientations', [])) >= 3, 'Missing orientations'
-          print('Verified Info.plist OK:', pl.get('CFBundleShortVersionString'), pl.get('UILaunchStoryboardName'), pl.get('UIBackgroundModes'))
+          ut_ids = [d.get('UTTypeIdentifier') for d in pl.get('UTImportedTypeDeclarations', [])]
+          assert 'org.xiph.flac' in ut_ids, f'Missing FLAC UTImportedTypeDeclaration: {ut_ids}'
+          print('Verified Info.plist OK:', pl.get('CFBundleShortVersionString'), pl.get('UILaunchStoryboardName'), pl.get('UIBackgroundModes'), ut_ids)
           "
           mkdir -p dist/Payload
           cp -R "$APP_PATH" dist/Payload/Sora.app

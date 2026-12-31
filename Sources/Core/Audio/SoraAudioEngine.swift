@@ -286,12 +286,14 @@ final class SoraAudioEngine {
 
             try activateSession(preferredRate: fileSampleRate)
 
-            // Reconnect graph using exact file processingFormat (preserves native sample rate & channels)
+            // Reconnect graph using exact file processingFormat for player -> EQ,
+            // and let CoreAudio negotiate EQ -> mainMixerNode (format: nil) so Mono,
+            // 96/192kHz Hi-Res, and Bluetooth A2DP routes never throw format mismatch exceptions!
             engine.stop()
             engine.disconnectNodeOutput(playerNode)
             engine.disconnectNodeOutput(eqNode)
             engine.connect(playerNode, to: eqNode, format: file.processingFormat)
-            engine.connect(eqNode, to: engine.mainMixerNode, format: file.processingFormat)
+            engine.connect(eqNode, to: engine.mainMixerNode, format: nil)
             applyDspLocked()
 
             let startFrame = AVAudioFramePosition((Double(max(0, startPositionMs)) / 1000.0) * file.processingFormat.sampleRate)
@@ -547,16 +549,26 @@ final class SoraAudioEngine {
         )
 
         let trackForNowPlaying = currentTrack
+        // Decode Lock Screen artwork off the main thread to avoid UI micro-stutters
+        let preloadedArtwork: MPMediaItemArtwork? = {
+            guard updateNowPlaying,
+                  let cover = trackForNowPlaying?.coverPath,
+                  !cover.isEmpty,
+                  let image = UIImage(contentsOfFile: cover) else {
+                return nil
+            }
+            return MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        }()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.onStateChanged?(snapshot)
             if updateNowPlaying, let track = trackForNowPlaying {
-                self.updateNowPlayingInfo(track: track, positionMs: posMs, durationMs: durMs, isPlaying: snapshot.isPlaying)
+                self.updateNowPlayingInfo(track: track, positionMs: posMs, durationMs: durMs, isPlaying: snapshot.isPlaying, artwork: preloadedArtwork)
             }
         }
     }
 
-    private func updateNowPlayingInfo(track: TrackModel, positionMs: Int64, durationMs: Int64, isPlaying: Bool) {
+    private func updateNowPlayingInfo(track: TrackModel, positionMs: Int64, durationMs: Int64, isPlaying: Bool, artwork: MPMediaItemArtwork?) {
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.artist,
@@ -565,8 +577,7 @@ final class SoraAudioEngine {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(positionMs) / 1000.0,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
         ]
-        if !track.coverPath.isEmpty, let image = UIImage(contentsOfFile: track.coverPath) {
-            let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        if let artwork {
             info[MPMediaItemPropertyArtwork] = artwork
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info

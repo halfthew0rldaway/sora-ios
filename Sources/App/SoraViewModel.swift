@@ -32,6 +32,7 @@ final class SoraViewModel: ObservableObject {
     private let engine = SoraAudioEngine()
     private var rawTracks: [TrackModel] = []
     private var activeScopedFolderURL: URL? = nil
+    private var hasActiveSecurityScope: Bool = false
     private var undoQueueSnapshot: QueueState? = nil
     private var queuePersistTask: Task<Void, Never>? = nil
     private var lyricsTask: Task<Void, Never>? = nil
@@ -61,7 +62,9 @@ final class SoraViewModel: ObservableObject {
     }
 
     deinit {
-        activeScopedFolderURL?.stopAccessingSecurityScopedResource()
+        if hasActiveSecurityScope {
+            activeScopedFolderURL?.stopAccessingSecurityScopedResource()
+        }
     }
 
     // MARK: - Bootstrap & Engine Callbacks
@@ -154,10 +157,10 @@ final class SoraViewModel: ObservableObject {
     private func restoreFolderBookmark(_ data: Data) {
         var stale = false
         if let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) {
-            if url.startAccessingSecurityScopedResource() {
-                activeScopedFolderURL = url
-                engine.setSecurityScopedRoot(url)
-            }
+            let accessed = url.startAccessingSecurityScopedResource()
+            activeScopedFolderURL = url
+            hasActiveSecurityScope = accessed
+            engine.setSecurityScopedRoot(url)
             if stale, let refreshed = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
                 prefs.folderBookmark = refreshed
                 savePrefsAsync()
@@ -168,16 +171,19 @@ final class SoraViewModel: ObservableObject {
     // MARK: - Folder & File Importing / Scanning
 
     func onFolderPicked(_ url: URL) {
-        activeScopedFolderURL?.stopAccessingSecurityScopedResource()
-        let accessed = url.startAccessingSecurityScopedResource()
-        if accessed {
-            activeScopedFolderURL = url
-            engine.setSecurityScopedRoot(url)
+        if hasActiveSecurityScope {
+            activeScopedFolderURL?.stopAccessingSecurityScopedResource()
         }
+        let accessed = url.startAccessingSecurityScopedResource()
+        activeScopedFolderURL = url
+        hasActiveSecurityScope = accessed
+        engine.setSecurityScopedRoot(url)
+
         if let bookmark = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
             prefs.folderBookmark = bookmark
             savePrefsAsync()
         }
+        showToast("Scanning \"\(url.lastPathComponent)\"…")
         Task { await scanAvailableDirectories(silent: false) }
     }
 
@@ -185,12 +191,16 @@ final class SoraViewModel: ObservableObject {
         guard !urls.isEmpty else { return }
         Task {
             isScanning = true
-            let imported = await Task.detached(priority: .userInitiated) {
+            let result = await Task.detached(priority: .userInitiated) {
                 LibraryScanner.importAudioFiles(urls)
             }.value
             isScanning = false
-            if imported.isEmpty {
-                showToast("No audio files were imported")
+            if result.imported.isEmpty {
+                if result.skippedNonAudio > 0 {
+                    showToast("No supported audio files selected (FLAC, WAV, ALAC, AIFF, MP3, M4A)")
+                } else {
+                    showToast("Could not import selected audio files")
+                }
             } else {
                 await scanAvailableDirectories(silent: false)
             }
@@ -206,11 +216,11 @@ final class SoraViewModel: ObservableObject {
         }
         guard LibraryScanner.audioExtensions.contains(ext) else { return }
         Task {
-            let imported = await Task.detached(priority: .userInitiated) {
+            let result = await Task.detached(priority: .userInitiated) {
                 LibraryScanner.importAudioFiles([url])
             }.value
             await scanAvailableDirectories(silent: true)
-            if let dest = imported.first,
+            if let dest = result.imported.first,
                let match = library.first(where: { $0.filePath == dest.standardizedFileURL.path }) {
                 playSongFromContext(match, contextTracks: library)
             }

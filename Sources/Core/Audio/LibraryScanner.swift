@@ -64,28 +64,70 @@ enum LibraryScanner {
         return results
     }
 
-    static func importAudioFiles(_ sourceURLs: [URL]) -> [URL] {
+    struct ImportResult: Sendable {
+        let imported: [URL]
+        let skippedNonAudio: Int
+        let failed: Int
+    }
+
+    static func importAudioFiles(_ sourceURLs: [URL]) -> ImportResult {
+        let fm = FileManager.default
         let destRoot = SoraStore.localMusicDirectory()
         var copied: [URL] = []
+        var skippedNonAudio = 0
+        var failed = 0
 
         for src in sourceURLs {
+            let ext = src.pathExtension.lowercased()
+            guard audioExtensions.contains(ext) else {
+                skippedNonAudio += 1
+                continue
+            }
+
             let accessed = src.startAccessingSecurityScopedResource()
             defer { if accessed { src.stopAccessingSecurityScopedResource() } }
 
-            let fileName = src.lastPathComponent
-            let dest = destRoot.appendingPathComponent(fileName)
-            do {
-                if FileManager.default.fileExists(atPath: dest.path) {
+            // Avoid copying a file onto itself if it already lives in Sora's Documents folder
+            if src.standardizedFileURL.deletingLastPathComponent().path == destRoot.standardizedFileURL.path {
+                copied.append(src)
+                continue
+            }
+
+            let baseName = src.deletingPathExtension().lastPathComponent
+            var dest = destRoot.appendingPathComponent(src.lastPathComponent)
+            var counter = 2
+
+            let srcSize = (try? fm.attributesOfItem(atPath: src.path)[.size] as? Int64) ?? -1
+            while fm.fileExists(atPath: dest.path) {
+                let dstSize = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? -2
+                if srcSize > 0 && srcSize == dstSize {
+                    // Exact same file already imported
                     copied.append(dest)
-                } else {
-                    try FileManager.default.copyItem(at: src, to: dest)
-                    copied.append(dest)
+                    dest = URL(fileURLWithPath: "")
+                    break
                 }
-            } catch {
-                SoraCrashLogger.logRuntimeIssue(context: "LibraryScanner.import", message: error.localizedDescription)
+                dest = destRoot.appendingPathComponent("\(baseName) (\(counter)).\(ext)")
+                counter += 1
+            }
+            if dest.path.isEmpty { continue }
+
+            var copyErr: NSError?
+            var coordErr: NSError?
+            let coordinator = NSFileCoordinator(filePresenter: nil)
+            coordinator.coordinate(readingItemAt: src, options: .withoutChanges, error: &coordErr) { coordinatedURL in
+                do {
+                    try fm.copyItem(at: coordinatedURL, to: dest)
+                    copied.append(dest)
+                } catch {
+                    copyErr = error as NSError
+                }
+            }
+            if let err = copyErr ?? coordErr {
+                failed += 1
+                SoraCrashLogger.logRuntimeIssue(context: "LibraryScanner.import", message: "\(src.lastPathComponent): \(err.localizedDescription)")
             }
         }
-        return copied
+        return ImportResult(imported: copied, skippedNonAudio: skippedNonAudio, failed: failed)
     }
 
     private static func enumerateAudioFiles(in root: URL) -> [URL] {
@@ -93,7 +135,11 @@ enum LibraryScanner {
         guard let enumerator = fm.enumerator(
             at: root,
             includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            options: [.skipsHiddenFiles, .skipsPackageDescendants],
+            errorHandler: { url, err in
+                SoraCrashLogger.logRuntimeIssue(context: "LibraryScanner.enum", message: "\(url.lastPathComponent): \(err.localizedDescription)")
+                return true // Keep scanning other subfolders even if one subfolder fails!
+            }
         ) else {
             return []
         }
