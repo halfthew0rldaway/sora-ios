@@ -28,99 +28,115 @@ struct PlayerScreen: View {
             GeometryReader { geo in
                 let m = SoraLayoutMetrics(width: geo.size.width, height: geo.size.height)
 
-                ZStack {
-                    palette.background.ignoresSafeArea()
-
-                    if m.isLandscape {
-                        VStack(spacing: 8) {
-                            playerHeader(metrics: m, haptics: haptics)
-                            HStack(spacing: m.isPad ? 36 : 24) {
-                                SoraTurntableView(
-                                    size: m.turntableSize,
-                                    song: song,
-                                    isPlaying: playback.isPlaying,
-                                    isVisible: isVisible,
-                                    onTapDisc: { SoraHaptics.perform(haptics, weight: 0.45) },
-                                    onSwipeDown: {
-                                        SoraHaptics.perform(haptics, weight: 0.65)
-                                        onBack()
-                                    },
-                                    onSwipeLeft: {
-                                        SoraHaptics.perform(haptics, weight: 0.65)
-                                        onOpenQueue()
-                                    },
-                                    onScrubDeltaMs: { viewModel.seekByDeltaMs($0) },
-                                    onScrubTick: { SoraHaptics.perform(haptics, weight: 0.25) }
-                                )
-                                .frame(maxWidth: .infinity)
-
-                                VStack(spacing: m.isPad ? 18 : 12) {
-                                    trackInfoView(song: song, playback: playback, metrics: m)
-                                    secondaryControlsRow(song: song, queueState: queueState, playback: playback, metrics: m, haptics: haptics)
-                                    bottomControlsSection(
-                                        queueState: queueState,
-                                        playback: playback,
-                                        progress: progress,
-                                        durationMs: durationMs,
-                                        metrics: m,
-                                        haptics: haptics
-                                    )
-                                }
-                                .frame(maxWidth: m.isPad ? 480 : .infinity)
-                                .frame(maxWidth: .infinity)
-                            }
-                            .frame(maxHeight: .infinity)
-                        }
-                        .padding(.horizontal, m.horizontalPadding)
-                        .padding(.vertical, 10)
-                    } else {
-                        VStack(spacing: 0) {
-                            playerHeader(metrics: m, haptics: haptics)
-
-                            Spacer(minLength: 6)
-
-                            VStack(spacing: m.isCompactHeight ? 12 : (m.isPad ? 24 : 20)) {
-                                SoraTurntableView(
-                                    size: m.turntableSize,
-                                    song: song,
-                                    isPlaying: playback.isPlaying,
-                                    isVisible: isVisible,
-                                    onTapDisc: { SoraHaptics.perform(haptics, weight: 0.45) },
-                                    onSwipeDown: {
-                                        SoraHaptics.perform(haptics, weight: 0.65)
-                                        onBack()
-                                    },
-                                    onSwipeLeft: {
-                                        SoraHaptics.perform(haptics, weight: 0.65)
-                                        onOpenQueue()
-                                    },
-                                    onScrubDeltaMs: { viewModel.seekByDeltaMs($0) },
-                                    onScrubTick: { SoraHaptics.perform(haptics, weight: 0.25) }
-                                )
-
-                                trackInfoView(song: song, playback: playback, metrics: m)
-
-                                secondaryControlsRow(song: song, queueState: queueState, playback: playback, metrics: m, haptics: haptics)
-                            }
-
-                            Spacer(minLength: 8)
-
-                            bottomControlsSection(
-                                queueState: queueState,
-                                playback: playback,
-                                progress: progress,
-                                durationMs: durationMs,
-                                metrics: m,
-                                haptics: haptics
+                if m.isLandscape {
+                    VStack(spacing: 6) {
+                        playerHeader(metrics: m, haptics: haptics)
+                        HStack(spacing: m.isPad ? 36 : 20) {
+                            let safeDisc = min(m.turntableSize, max(165, geo.size.height - 80))
+                            SoraTurntableView(
+                                size: safeDisc,
+                                song: song,
+                                isPlaying: playback.isPlaying,
+                                isVisible: isVisible,
+                                onTapDisc: { SoraHaptics.perform(haptics, weight: 0.45) },
+                                onSwipeDown: {
+                                    SoraHaptics.perform(haptics, weight: 0.65)
+                                    onBack()
+                                },
+                                onSwipeLeft: {
+                                    SoraHaptics.perform(haptics, weight: 0.65)
+                                    onOpenQueue()
+                                },
+                                onScrubDeltaMs: { viewModel.seekByDeltaMs($0) },
+                                onScrubTick: { SoraHaptics.perform(haptics, weight: 0.25) }
                             )
+                            .frame(maxWidth: .infinity)
+
+                            VStack(spacing: m.isPad ? 16 : 10) {
+                                trackInfoView(song: song, playback: playback, metrics: m)
+                                secondaryControlsRow(song: song, queueState: queueState, playback: playback, metrics: m, haptics: haptics)
+                                bottomControlsSection(
+                                    queueState: queueState,
+                                    playback: playback,
+                                    progress: progress,
+                                    durationMs: durationMs,
+                                    metrics: m,
+                                    haptics: haptics
+                                )
+                            }
+                            .frame(maxWidth: m.isPad ? 480 : .infinity)
+                            .frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: m.isPad ? 580 : .infinity)
-                        .padding(.horizontal, m.horizontalPadding)
-                        .padding(.vertical, m.isCompactHeight ? 6 : 12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(maxHeight: .infinity)
                     }
+                    .padding(.horizontal, m.horizontalPadding)
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                } else {
+                    // Exact vertical budget so transport controls NEVER overflow or get clipped under the Home Indicator
+                    let headerH = m.headerButtonSize + 6
+                    let trackInfoH: CGFloat = 66
+                    let secondaryH = m.secondaryButtonSize
+                    let bottomChromeH: CGFloat = 38 + 24 + m.waveformHeight + 20 + m.transportPlaySize + 36
+                    let verticalPad: CGFloat = m.isCompactHeight ? 16 : 22
+                    let fixedGaps: CGFloat = m.isCompactHeight ? 32 : 44
+                    let availForDisc = geo.size.height - (headerH + trackInfoH + secondaryH + bottomChromeH + verticalPad + fixedGaps)
+                    let safeTurntableSize = min(
+                        m.turntableSize,
+                        max(180, min(geo.size.width - m.horizontalPadding * 2, availForDisc))
+                    )
+
+                    VStack(spacing: 0) {
+                        playerHeader(metrics: m, haptics: haptics)
+
+                        Spacer(minLength: 4)
+
+                        SoraTurntableView(
+                            size: safeTurntableSize,
+                            song: song,
+                            isPlaying: playback.isPlaying,
+                            isVisible: isVisible,
+                            onTapDisc: { SoraHaptics.perform(haptics, weight: 0.45) },
+                            onSwipeDown: {
+                                SoraHaptics.perform(haptics, weight: 0.65)
+                                onBack()
+                            },
+                            onSwipeLeft: {
+                                SoraHaptics.perform(haptics, weight: 0.65)
+                                onOpenQueue()
+                            },
+                            onScrubDeltaMs: { viewModel.seekByDeltaMs($0) },
+                            onScrubTick: { SoraHaptics.perform(haptics, weight: 0.25) }
+                        )
+
+                        Spacer(minLength: m.isCompactHeight ? 8 : 12)
+
+                        trackInfoView(song: song, playback: playback, metrics: m)
+
+                        Spacer(minLength: m.isCompactHeight ? 8 : 12)
+
+                        secondaryControlsRow(song: song, queueState: queueState, playback: playback, metrics: m, haptics: haptics)
+
+                        Spacer(minLength: m.isCompactHeight ? 8 : 12)
+
+                        bottomControlsSection(
+                            queueState: queueState,
+                            playback: playback,
+                            progress: progress,
+                            durationMs: durationMs,
+                            metrics: m,
+                            haptics: haptics
+                        )
+                    }
+                    .padding(.horizontal, m.horizontalPadding)
+                    .padding(.top, m.isCompactHeight ? 4 : 8)
+                    .padding(.bottom, m.isCompactHeight ? 8 : 14)
+                    .frame(maxWidth: m.isPad ? 580 : .infinity)
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
                 }
             }
+            .background(palette.background.ignoresSafeArea())
         }
     }
 

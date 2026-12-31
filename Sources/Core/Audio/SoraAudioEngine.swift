@@ -1,24 +1,32 @@
 import Foundation
 import AVFoundation
+import CoreMedia
 import MediaPlayer
 import UIKit
 
-/// Native iOS CoreAudio / AVAudioEngine Audiophile Playback Engine.
+/// Native iOS CoreAudio / AVAudioEngine Audiophile Playback Engine with automatic AVPlayer fallback.
 ///
-/// Architecture:
+/// Primary path (99%+ of FLAC, ALAC, WAV, AIFF, MP3, M4A, AAC):
 /// - `AVAudioPlayerNode` -> `AVAudioUnitEQ` (10-band parametric + globalGain Preamp) -> `mainMixerNode`
 /// - Bit-Perfect Mode: bypasses EQ, resets preamp to 0 dB, locks node volume to 1.0, requests exact
-///   native hardware sample rate via `AVAudioSession.setPreferredSampleRate`, and passes raw PCM untouched.
-/// - DSP Mode: enables 10-band parametric EQ (`31..16k Hz`), Preamp (`-12..+12 dB`), and real-time
-///   Mid/Side Stereo Width (`0..200%`).
-/// - Full iOS integration: Lock Screen / Control Center (`MPNowPlayingInfoCenter`), AirPods / headset
-///   remote commands (`MPRemoteCommandCenter`), interruption & headphone-disconnect auto-pause.
+///   native hardware sample rate via `AVAudioSession.setPreferredSampleRate`.
+/// - DSP Mode: enables 10-band parametric EQ (`31..16k Hz`), Preamp (`-12..+12 dB`), and Mid/Side Width.
+///
+/// Safeguard fallback:
+/// - If `AVAudioFile` / `AVAudioEngine` ever fails to open or decode a quirky container/codec,
+///   logs the exact error to `SoraCrashLogger` (visible in Diagnostics -> Crash Log) and seamlessly
+///   falls back to `AVPlayer` so the user's music ALWAYS plays.
 final class SoraAudioEngine {
 
     private let engine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
     private let eqNode = AVAudioUnitEQ(numberOfBands: 10)
     private let feederQueue = DispatchQueue(label: "com.sora.audio.feeder", qos: .userInitiated)
+
+    // Seamless fallback player if AVAudioFile/AVAudioEngine rejects a quirky file format
+    private var fallbackPlayer: AVPlayer? = nil
+    private var fallbackEndObserver: NSObjectProtocol? = nil
+    private var usingFallback: Bool = false
 
     private var currentFile: AVAudioFile?
     private var currentTrack: TrackModel?
@@ -65,6 +73,7 @@ final class SoraAudioEngine {
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+        cleanupFallbackPlayerLocked()
         progressTimer?.invalidate()
         engine.stop()
     }
@@ -92,7 +101,9 @@ final class SoraAudioEngine {
     }
 
     func setSecurityScopedRoot(_ url: URL?) {
-        activeSecurityScopedRoot = url
+        feederQueue.async { [weak self] in
+            self?.activeSecurityScopedRoot = url
+        }
     }
 
     // MARK: - Playback Control
@@ -108,6 +119,19 @@ final class SoraAudioEngine {
         feederQueue.async { [weak self] in
             guard let self else { return }
             guard let track = self.currentTrack else { return }
+            if self.usingFallback, let fp = self.fallbackPlayer {
+                do {
+                    try self.activateSession(preferredRate: self.fileSampleRate)
+                    fp.volume = self.isBitPerfect ? 1.0 : self.volume
+                    fp.play()
+                    self.isPlayingState = true
+                    self.publishStateLocked(updateNowPlaying: true)
+                    self.startProgressTimerOnMain()
+                } catch {
+                    SoraCrashLogger.logRuntimeIssue(context: "AVPlayer.play", message: error.localizedDescription)
+                }
+                return
+            }
             if self.currentFile == nil {
                 self.loadTrackLocked(track: track, startPositionMs: self.lastKnownPositionMs, autoPlay: true)
                 return
@@ -115,6 +139,7 @@ final class SoraAudioEngine {
             do {
                 try self.activateSession(preferredRate: self.fileSampleRate)
                 if !self.engine.isRunning {
+                    self.engine.prepare()
                     try self.engine.start()
                 }
                 if self.pendingBuffers == 0 {
@@ -127,6 +152,7 @@ final class SoraAudioEngine {
                 self.startProgressTimerOnMain()
             } catch {
                 SoraCrashLogger.logRuntimeIssue(context: "AudioEngine.play", message: error.localizedDescription)
+                self.loadTrackLocked(track: track, startPositionMs: self.lastKnownPositionMs, autoPlay: true)
             }
         }
     }
@@ -135,7 +161,9 @@ final class SoraAudioEngine {
         feederQueue.async { [weak self] in
             guard let self else { return }
             self.lastKnownPositionMs = self.computePositionMsLocked()
-            if self.playerNode.isPlaying {
+            if self.usingFallback {
+                self.fallbackPlayer?.pause()
+            } else if self.playerNode.isPlaying {
                 self.playerNode.pause()
             }
             self.isPlayingState = false
@@ -149,6 +177,13 @@ final class SoraAudioEngine {
             guard let self, let track = self.currentTrack else { return }
             let durationMs = self.computeDurationMsLocked()
             let clamped = max(0, min(targetMs, durationMs))
+            if self.usingFallback, let fp = self.fallbackPlayer {
+                let cm = CMTime(seconds: Double(clamped) / 1000.0, preferredTimescale: 1000)
+                self.lastKnownPositionMs = clamped
+                fp.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
+                self.publishStateLocked(updateNowPlaying: true)
+                return
+            }
             let wasPlaying = self.isPlayingState
             self.loadTrackLocked(track: track, startPositionMs: clamped, autoPlay: wasPlaying)
         }
@@ -166,8 +201,12 @@ final class SoraAudioEngine {
         feederQueue.async { [weak self] in
             guard let self else { return }
             self.isBitPerfect = enabled
-            self.applyDspLocked()
-            if self.currentFile != nil {
+            if self.usingFallback {
+                self.fallbackPlayer?.volume = enabled ? 1.0 : self.volume
+            } else {
+                self.applyDspLocked()
+            }
+            if self.currentFile != nil || self.usingFallback {
                 try? self.activateSession(preferredRate: self.fileSampleRate)
             }
             self.publishStateLocked(updateNowPlaying: false)
@@ -216,7 +255,11 @@ final class SoraAudioEngine {
         feederQueue.async { [weak self] in
             guard let self else { return }
             self.volume = max(0.0, min(1.0, vol))
-            if !self.isBitPerfect {
+            if self.usingFallback {
+                if !self.isBitPerfect {
+                    self.fallbackPlayer?.volume = self.volume
+                }
+            } else if !self.isBitPerfect {
                 self.playerNode.volume = self.volume
             }
             self.publishStateLocked(updateNowPlaying: false)
@@ -248,14 +291,27 @@ final class SoraAudioEngine {
         playToken &+= 1
         let token = playToken
 
+        cleanupFallbackPlayerLocked()
+        usingFallback = false
+
         playerNode.stop()
         pendingBuffers = 0
         reachedEOF = false
         currentTrack = track
+        currentFile = nil
         lastKnownPositionMs = max(0, startPositionMs)
 
         let url = URL(fileURLWithPath: track.filePath)
         currentURL = url
+
+        // Ensure security scope is active if the file resides in a user-picked external folder
+        _ = activeSecurityScopedRoot?.startAccessingSecurityScopedResource()
+        let directAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if directAccess {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
 
         guard FileManager.default.fileExists(atPath: url.path) else {
             isPlayingState = false
@@ -274,8 +330,9 @@ final class SoraAudioEngine {
             }
             currentFile = file
             totalFrames = file.length
-            fileSampleRate = file.fileFormat.sampleRate > 0 ? file.fileFormat.sampleRate : 44_100
-            fileChannels = Int(file.processingFormat.channelCount)
+            let procFmt = file.processingFormat
+            fileSampleRate = procFmt.sampleRate > 0 ? procFmt.sampleRate : (file.fileFormat.sampleRate > 0 ? file.fileFormat.sampleRate : 44_100)
+            fileChannels = max(1, Int(procFmt.channelCount))
             if let bd = file.fileFormat.settings[AVLinearPCMBitDepthKey] as? Int, bd > 0 {
                 fileBitDepth = bd
             } else if track.bitDepth > 0 {
@@ -286,26 +343,32 @@ final class SoraAudioEngine {
 
             try activateSession(preferredRate: fileSampleRate)
 
-            // Reconnect graph using exact file processingFormat for player -> EQ,
-            // and let CoreAudio negotiate EQ -> mainMixerNode (format: nil) so Mono,
-            // 96/192kHz Hi-Res, and Bluetooth A2DP routes never throw format mismatch exceptions!
+            // Use a clean standard non-interleaved Float32 format without quirky embedded channel layouts
+            // (some FLAC/ALAC files embed channel layouts that trigger kAudioUnitErr_FormatNotSupported -10868!)
+            let cleanFormat = AVAudioFormat(
+                standardFormatWithSampleRate: fileSampleRate,
+                channels: AVAudioChannelCount(fileChannels)
+            ) ?? procFmt
+
             engine.stop()
+            engine.reset()
             engine.disconnectNodeOutput(playerNode)
             engine.disconnectNodeOutput(eqNode)
-            engine.connect(playerNode, to: eqNode, format: file.processingFormat)
+            engine.connect(playerNode, to: eqNode, format: cleanFormat)
             engine.connect(eqNode, to: engine.mainMixerNode, format: nil)
             applyDspLocked()
 
-            let startFrame = AVAudioFramePosition((Double(max(0, startPositionMs)) / 1000.0) * file.processingFormat.sampleRate)
+            let startFrame = AVAudioFramePosition((Double(max(0, startPositionMs)) / 1000.0) * fileSampleRate)
             let safeStart = min(max(0, startFrame), max(0, file.length - 1))
             file.framePosition = safeStart
             baseFrameOffset = safeStart
 
+            engine.prepare()
             try engine.start()
 
             // Pre-buffer 6 x ~0.35s (~2.1s CoreAudio lookahead: zero underruns with screen off)
             for _ in 0..<6 {
-                if !scheduleNextBufferLocked(token: token) { break }
+                if !scheduleNextBufferLocked(token: token, targetFormat: cleanFormat) { break }
             }
 
             if autoPlay && pendingBuffers > 0 {
@@ -318,17 +381,102 @@ final class SoraAudioEngine {
             }
             publishStateLocked(updateNowPlaying: true)
         } catch {
+            SoraCrashLogger.logRuntimeIssue(
+                context: "AudioEngine.load",
+                message: "\(track.title) [\(track.format)]: \(error.localizedDescription) -> trying AVPlayer fallback"
+            )
+            // Seamless fallback: if AVAudioFile/AVAudioEngine rejects a quirky codec/header,
+            // play cleanly with AVPlayer instead of failing silently!
+            loadWithFallbackPlayerLocked(
+                token: token,
+                track: track,
+                url: url,
+                startPositionMs: startPositionMs,
+                autoPlay: autoPlay,
+                originalError: error
+            )
+        }
+    }
+
+    private func loadWithFallbackPlayerLocked(
+        token: UInt64,
+        track: TrackModel,
+        url: URL,
+        startPositionMs: Int64,
+        autoPlay: Bool,
+        originalError: Error
+    ) {
+        do {
+            engine.stop()
+            try activateSession(preferredRate: 0)
+
+            let asset = AVURLAsset(url: url)
+            let item = AVPlayerItem(asset: asset)
+            let fp = AVPlayer(playerItem: item)
+            fp.volume = isBitPerfect ? 1.0 : volume
+            fallbackPlayer = fp
+            usingFallback = true
+            fileSampleRate = Double(track.sampleRate > 0 ? track.sampleRate : 44_100)
+            fileBitDepth = track.bitDepth > 0 ? track.bitDepth : 16
+            fileChannels = max(1, track.channels)
+
+            fallbackEndObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: item,
+                queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                self.feederQueue.async {
+                    guard token == self.playToken else { return }
+                    self.isPlayingState = false
+                    self.stopProgressTimerOnMain()
+                    self.publishStateLocked(updateNowPlaying: true)
+                    DispatchQueue.main.async {
+                        self.onTrackFinished?()
+                    }
+                }
+            }
+
+            if startPositionMs > 0 {
+                let cm = CMTime(seconds: Double(startPositionMs) / 1000.0, preferredTimescale: 1000)
+                fp.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+
+            if autoPlay {
+                fp.play()
+                isPlayingState = true
+                startProgressTimerOnMain()
+            } else {
+                isPlayingState = false
+                stopProgressTimerOnMain()
+            }
+            publishStateLocked(updateNowPlaying: true)
+        } catch {
+            usingFallback = false
             isPlayingState = false
-            SoraCrashLogger.logRuntimeIssue(context: "AudioEngine.load", message: "\(track.title): \(error.localizedDescription)")
+            SoraCrashLogger.logRuntimeIssue(
+                context: "AVPlayer.fallback",
+                message: "\(track.title): \(error.localizedDescription) (orig: \(originalError.localizedDescription))"
+            )
             publishStateLocked(updateNowPlaying: true)
             DispatchQueue.main.async { [weak self] in
-                self?.onRouteNotice?("Playback error: \(error.localizedDescription)")
+                self?.onRouteNotice?("Can't play \"\(track.title)\": \(originalError.localizedDescription)")
             }
         }
     }
 
+    private func cleanupFallbackPlayerLocked() {
+        if let obs = fallbackEndObserver {
+            NotificationCenter.default.removeObserver(obs)
+            fallbackEndObserver = nil
+        }
+        fallbackPlayer?.pause()
+        fallbackPlayer?.replaceCurrentItem(with: nil)
+        fallbackPlayer = nil
+    }
+
     @discardableResult
-    private func scheduleNextBufferLocked(token: UInt64) -> Bool {
+    private func scheduleNextBufferLocked(token: UInt64, targetFormat: AVAudioFormat) -> Bool {
         guard token == playToken, let file = currentFile, !reachedEOF else { return false }
 
         let remaining = file.length - file.framePosition
@@ -337,32 +485,50 @@ final class SoraAudioEngine {
             return false
         }
 
-        let chunkSize = AVAudioFrameCount(max(4096, Int(file.processingFormat.sampleRate * 0.35)))
+        let sr = file.processingFormat.sampleRate > 0 ? file.processingFormat.sampleRate : 44_100
+        let chunkSize = AVAudioFrameCount(max(4096, Int(sr * 0.35)))
         let framesToRead = AVAudioFrameCount(min(AVAudioFramePosition(chunkSize), remaining))
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: framesToRead) else {
+        guard let readBuffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: framesToRead) else {
             reachedEOF = true
             return false
         }
 
         do {
-            try file.read(into: buffer, frameCount: framesToRead)
+            try file.read(into: readBuffer, frameCount: framesToRead)
         } catch {
             reachedEOF = true
             return false
         }
 
-        if buffer.frameLength == 0 {
+        if readBuffer.frameLength == 0 {
             reachedEOF = true
             return false
         }
 
+        // Copy samples into cleanFormat buffer when the file embedded a non-standard channelLayout
+        let scheduleBuf: AVAudioPCMBuffer
+        if readBuffer.format.channelLayout != nil && targetFormat.channelLayout == nil,
+           let cleanBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: readBuffer.frameLength),
+           let srcCh = readBuffer.floatChannelData,
+           let dstCh = cleanBuf.floatChannelData {
+            let frames = Int(readBuffer.frameLength)
+            let chCount = Int(min(readBuffer.format.channelCount, targetFormat.channelCount))
+            cleanBuf.frameLength = readBuffer.frameLength
+            for c in 0..<chCount {
+                dstCh[c].update(from: srcCh[c], count: frames)
+            }
+            scheduleBuf = cleanBuf
+        } else {
+            scheduleBuf = readBuffer
+        }
+
         // Real-time Mid/Side Stereo Width DSP (strictly skipped in Bit-Perfect mode)
-        if !isBitPerfect && abs(stereoWidth - 1.0) > 0.01 && buffer.format.channelCount == 2 {
-            if let channels = buffer.floatChannelData {
+        if !isBitPerfect && abs(stereoWidth - 1.0) > 0.01 && scheduleBuf.format.channelCount == 2 {
+            if let channels = scheduleBuf.floatChannelData {
                 let left = channels[0]
                 let right = channels[1]
                 let width = stereoWidth
-                let count = Int(buffer.frameLength)
+                let count = Int(scheduleBuf.frameLength)
                 for i in 0..<count {
                     let l = left[i]
                     let r = right[i]
@@ -379,13 +545,13 @@ final class SoraAudioEngine {
         }
 
         pendingBuffers += 1
-        playerNode.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        playerNode.scheduleBuffer(scheduleBuf, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             guard let self else { return }
             self.feederQueue.async {
                 guard token == self.playToken else { return }
                 self.pendingBuffers = max(0, self.pendingBuffers - 1)
                 if !self.reachedEOF {
-                    self.scheduleNextBufferLocked(token: token)
+                    self.scheduleNextBufferLocked(token: token, targetFormat: targetFormat)
                 } else if self.pendingBuffers == 0 {
                     self.isPlayingState = false
                     self.lastKnownPositionMs = self.computeDurationMsLocked()
@@ -429,6 +595,12 @@ final class SoraAudioEngine {
     // MARK: - Position, Diagnostics & Now Playing
 
     private func computeDurationMsLocked() -> Int64 {
+        if usingFallback, let item = fallbackPlayer?.currentItem {
+            let sec = CMTimeGetSeconds(item.duration)
+            if sec.isFinite && sec > 0 {
+                return Int64(sec * 1000.0)
+            }
+        }
         if let file = currentFile, file.processingFormat.sampleRate > 0 {
             return Int64((Double(file.length) / file.processingFormat.sampleRate) * 1000.0)
         }
@@ -436,6 +608,15 @@ final class SoraAudioEngine {
     }
 
     private func computePositionMsLocked() -> Int64 {
+        if usingFallback, let fp = fallbackPlayer {
+            let sec = CMTimeGetSeconds(fp.currentTime())
+            if sec.isFinite && sec >= 0 {
+                let ms = Int64(sec * 1000.0)
+                lastKnownPositionMs = ms
+                return ms
+            }
+            return lastKnownPositionMs
+        }
         if isPlayingState,
            let file = currentFile,
            file.processingFormat.sampleRate > 0,
@@ -476,6 +657,9 @@ final class SoraAudioEngine {
         let ioMs = session.ioBufferDuration * 1000.0
 
         var warnings: [String] = []
+        if usingFallback {
+            warnings.append("Using AVPlayer compatibility decoder (EQ bypassed for this track)")
+        }
         if isBitPerfect && srcRate > 0 && hwRate > 0 && abs(hwRate - srcRate) > 100 {
             warnings.append("CoreAudio output running at \(hwRate / 1000) kHz (source is \(srcRate / 1000) kHz)")
         }
@@ -485,7 +669,10 @@ final class SoraAudioEngine {
 
         let confidence: String
         let reason: String
-        if !isBitPerfect {
+        if usingFallback {
+            confidence = "COMPAT"
+            reason = "AVPlayer compatibility decoding active"
+        } else if !isBitPerfect {
             confidence = "DSP"
             reason = "10-Band Parametric EQ & Stereo DSP Active"
         } else if isUsbDac && warnings.isEmpty {
@@ -506,7 +693,7 @@ final class SoraAudioEngine {
             sourceBitDepth: fileBitDepth,
             sourceChannels: fileChannels,
             runtimeSampleRate: hwRate,
-            runtimeEncoding: "PCM_FLOAT32",
+            runtimeEncoding: usingFallback ? "AVPLAYER_NATIVE" : "PCM_FLOAT32",
             runtimeChannels: hwCh,
             routeName: routeName,
             routeType: routeTypeStr,
@@ -528,7 +715,11 @@ final class SoraAudioEngine {
             if rem <= 0 {
                 sleepTimerEndTime = nil
                 if isPlayingState {
-                    playerNode.pause()
+                    if usingFallback {
+                        fallbackPlayer?.pause()
+                    } else {
+                        playerNode.pause()
+                    }
                     isPlayingState = false
                     stopProgressTimerOnMain()
                 }
@@ -640,7 +831,7 @@ final class SoraAudioEngine {
 
     @objc private func handleEngineConfigurationChange(_ notification: Notification) {
         feederQueue.async { [weak self] in
-            guard let self, let track = self.currentTrack else { return }
+            guard let self, !self.usingFallback, let track = self.currentTrack else { return }
             let wasPlaying = self.isPlayingState
             let resumeMs = self.computePositionMsLocked()
             if wasPlaying {
@@ -656,6 +847,8 @@ final class SoraAudioEngine {
             guard let self else { return }
             self.lastKnownPositionMs = self.computePositionMsLocked()
             self.isPlayingState = false
+            self.cleanupFallbackPlayerLocked()
+            self.usingFallback = false
             self.engine.stop()
             self.engine.reset()
             self.configureEqBands()
@@ -692,7 +885,6 @@ final class SoraAudioEngine {
               let reason = AVAudioSession.RouteChangeReason(rawValue: reasonVal) else {
             return
         }
-        // Auto-pause when wired headphones, Bluetooth, or USB DAC are unplugged
         if reason == .oldDeviceUnavailable {
             pause()
         }

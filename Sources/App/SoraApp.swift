@@ -70,6 +70,7 @@ struct SoraRootView: View {
             .scaleEffect(playerOpen ? 0.94 : 1.0)
             .opacity(playerOpen ? 0.55 : 1.0)
             .clipShape(RoundedRectangle(cornerRadius: playerOpen ? 28 : 0, style: .continuous))
+            .allowsHitTesting(!playerOpen)
             .animation(.spring(response: 0.42, dampingFraction: 0.86), value: playerOpen)
 
             // Player Overlay

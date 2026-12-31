@@ -5,7 +5,8 @@ import UIKit
 enum SoraImageCache {
     static let cache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 120
+        c.countLimit = 250
+        c.totalCostLimit = 64 * 1024 * 1024
         return c
     }()
 

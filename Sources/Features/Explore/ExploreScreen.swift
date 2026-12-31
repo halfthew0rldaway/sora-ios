@@ -962,6 +962,7 @@ private struct FannedCardStackView: View {
     @State private var dragStartPos: CGFloat = 0
     @State private var isDragging: Bool = false
     @State private var lastHapticSlot: Int = 0
+    @State private var suppressNextFocusSync: Bool = false
 
     var body: some View {
         let n = songs.count
@@ -974,6 +975,7 @@ private struct FannedCardStackView: View {
                 let titleSize = min(21, max(16, 17.5 * metrics.scale))
                 let artistSize = min(16, max(12.5, 13.5 * metrics.scale))
                 let centerSlot = Int(scrollPos.rounded())
+                let visibleSlots = Array((centerSlot - 4)...(centerSlot + 4))
 
                 ZStack {
                     // Static center neumorphic pillow backdrop
@@ -983,12 +985,12 @@ private struct FannedCardStackView: View {
                         .neumorphicRaised(cornerRadius: 32, elevation: 8)
                         .zIndex(10)
 
-                    // 9 visible fanned slots around centerSlot
-                    ForEach(-4...4, id: \.self) { offset in
-                        let slot = centerSlot + offset
+                    // Key by `slot` (NOT relative offset) so views keep their exact identity,
+                    // artwork, and smooth GPU transforms as you flick through the stack!
+                    ForEach(visibleSlots, id: \.self) { slot in
                         let idx = ((slot % n) + n) % n
                         let song = songs[idx]
-                        let isCenterSlot = (offset == 0)
+                        let isCenterSlot = (slot == centerSlot)
                         let isActiveSong = song.id == activeTrackId
                         let dist = CGFloat(slot) - scrollPos
                         let absDist = abs(dist)
@@ -1066,8 +1068,9 @@ private struct FannedCardStackView: View {
                             if isCenterSlot {
                                 onPlaySong(song)
                             } else {
+                                suppressNextFocusSync = true
                                 focusedIndex = idx
-                                withAnimation(.spring(response: 0.36, dampingFraction: 0.80)) {
+                                withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
                                     scrollPos = CGFloat(slot)
                                 }
                             }
@@ -1082,7 +1085,7 @@ private struct FannedCardStackView: View {
                         .rotationEffect(.degrees(Double(dist) * -4.6))
                         .scaleEffect(sc)
                         .opacity(opacity)
-                        .zIndex(isCenterSlot ? 20 : Double(18 - abs(offset)))
+                        .zIndex(isCenterSlot ? 20 : Double(18 - abs(slot - centerSlot)))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1108,8 +1111,9 @@ private struct FannedCardStackView: View {
                             let clampedMomentum = max(-4.0, min(4.0, predictedDelta))
                             let targetSlot = Int((scrollPos + clampedMomentum).rounded())
                             let wrapped = ((targetSlot % n) + n) % n
+                            suppressNextFocusSync = true
                             focusedIndex = wrapped
-                            withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                            withAnimation(.spring(response: 0.40, dampingFraction: 0.82)) {
                                 scrollPos = CGFloat(targetSlot)
                             }
                         }
@@ -1120,6 +1124,10 @@ private struct FannedCardStackView: View {
                 lastHapticSlot = Int(scrollPos)
             }
             .onChange(of: focusedIndex) { _, newIdx in
+                if suppressNextFocusSync {
+                    suppressNextFocusSync = false
+                    return
+                }
                 guard !isDragging else { return }
                 let curWrapped = ((Int(scrollPos.rounded()) % n) + n) % n
                 if curWrapped != newIdx {
