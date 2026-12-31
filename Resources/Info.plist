@@ -37,10 +37,14 @@
             <array>
                 <string>public.audio</string>
                 <string>org.xiph.flac</string>
+                <string>org.xiph.ogg</string>
+                <string>org.xiph.opus</string>
+                <string>org.matroska.mka</string>
                 <string>com.microsoft.waveform-audio</string>
                 <string>public.mp3</string>
                 <string>public.mpeg-4-audio</string>
                 <string>public.aiff-audio</string>
+                <string>com.apple.coreaudio-format</string>
             </array>
         </dict>
     </array>
@@ -65,6 +69,70 @@
                 <array>
                     <string>audio/flac</string>
                     <string>audio/x-flac</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>org.xiph.ogg</string>
+            <key>UTTypeDescription</key>
+            <string>Ogg Vorbis Audio</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.audio</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>ogg</string>
+                    <string>oga</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>audio/ogg</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>org.xiph.opus</string>
+            <key>UTTypeDescription</key>
+            <string>Opus Audio</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.audio</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>opus</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>audio/opus</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>org.matroska.mka</string>
+            <key>UTTypeDescription</key>
+            <string>Matroska Audio</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.audio</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>mka</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>audio/x-matroska</string>
                 </array>
             </dict>
         </dict>

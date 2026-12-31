@@ -57,7 +57,11 @@ enum SoraPickerTypes {
     static let audioFiles: [UTType] = {
         var types: [UTType] = [.audio, .mp3, .mpeg4Audio, .wav, .aiff]
         if let flac = UTType("org.xiph.flac") { types.append(flac) }
-        for ext in ["flac", "alac", "m4a", "aac", "caf", "wav", "aif", "aiff", "mp3", "mp4", "m4b"] {
+        for ext in [
+            "flac", "alac", "m4a", "aac", "caf", "wav", "wave", "aif", "aiff", "aifc",
+            "mp3", "mp4", "mov", "m4v", "3gp", "3g2", "m4b", "m4r", "ac3", "eac3", "amr", "au",
+            "ogg", "oga", "opus", "spx", "webm", "mka", "wma", "wv", "ape", "dsf", "dff"
+        ] {
             if let t = UTType(filenameExtension: ext), !types.contains(t) {
                 types.append(t)
             }

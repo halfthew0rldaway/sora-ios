@@ -26,6 +26,22 @@ enum LyricsRepository {
             return data
         }
 
+        // 2b. Embedded lyrics inside FLAC Vorbis comments / ID3v2 USLT
+        if !track.filePath.isEmpty {
+            let url = URL(fileURLWithPath: track.filePath)
+            let embedded = await Task.detached(priority: .utility) {
+                AudioMetadataParser.parse(url: url).lyrics
+            }.value
+            if let raw = embedded?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+                let synced = parseLrc(raw)
+                let data = synced.isEmpty
+                    ? LyricsData(plain: raw, synced: [], source: "Embedded")
+                    : LyricsData(plain: nil, synced: synced, source: "Embedded")
+                await SoraStore.shared.saveCachedLyrics(key: key, data: data)
+                return data
+            }
+        }
+
         // 3. lrclib.net lookup
         let fetched = await fetchFromLrcLib(artist: track.artist, title: track.title, durationMs: track.durationMs)
         if !fetched.isEmpty {

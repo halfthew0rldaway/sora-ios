@@ -14,7 +14,7 @@ struct ExploreScreen: View {
     @State private var searchQuery = ""
     @State private var focusedCardIndex = 0
     @State private var selectedGroupTitle: String? = nil
-    @State private var selectedGroupTracks: [TrackModel] = []
+    @State private var selectedGroupKind: LibraryTab? = nil
     @State private var favoritesSubFilter = 0 // 0 = Favorites, 1 = Recent, 2 = Most Played
 
     @State private var contextMenuSong: TrackModel? = nil
@@ -29,6 +29,20 @@ struct ExploreScreen: View {
             $0.title.lowercased().contains(q) ||
             $0.artist.lowercased().contains(q) ||
             $0.album.lowercased().contains(q)
+        }
+    }
+
+    private func liveTracksForSelectedGroup(songs: [TrackModel]) -> [TrackModel] {
+        guard let title = selectedGroupTitle, let kind = selectedGroupKind else { return [] }
+        switch kind {
+        case .albums:
+            return songs.filter { ($0.album.isEmpty ? "Single / Unknown Album" : $0.album) == title }
+        case .artists:
+            return songs.filter { ($0.artist.isEmpty ? "Unknown Artist" : $0.artist) == title }
+        case .folders:
+            return songs.filter { ($0.folderName.isEmpty ? "Music" : $0.folderName) == title }
+        default:
+            return []
         }
     }
 
@@ -85,7 +99,7 @@ struct ExploreScreen: View {
                                         withAnimation(.easeInOut(duration: 0.22)) {
                                             viewModel.selectedTab = tab
                                             selectedGroupTitle = nil
-                                            selectedGroupTracks = []
+                                            selectedGroupKind = nil
                                         }
                                     } label: {
                                         Text(tab.label)
@@ -141,9 +155,10 @@ struct ExploreScreen: View {
                                 }
                             )
                         } else if let groupTitle = selectedGroupTitle {
+                            let liveGroupTracks = liveTracksForSelectedGroup(songs: songs)
                             groupDetailView(
                                 title: groupTitle,
-                                tracks: selectedGroupTracks,
+                                tracks: liveGroupTracks,
                                 activeTrackId: activeTrackId,
                                 isPlaying: isPlaying,
                                 metrics: m,
@@ -354,15 +369,15 @@ struct ExploreScreen: View {
         case .albums:
             let groups = Dictionary(grouping: songs) { $0.album.isEmpty ? "Single / Unknown Album" : $0.album }
                 .sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
-            groupedLibraryView(groups: groups, systemImage: "opticaldisc", metrics: m, haptics: haptics)
+            groupedLibraryView(groups: groups, kind: .albums, systemImage: "opticaldisc", metrics: m, haptics: haptics)
         case .artists:
             let groups = Dictionary(grouping: songs) { $0.artist.isEmpty ? "Unknown Artist" : $0.artist }
                 .sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
-            groupedLibraryView(groups: groups, systemImage: "person.fill", metrics: m, haptics: haptics)
+            groupedLibraryView(groups: groups, kind: .artists, systemImage: "person.fill", metrics: m, haptics: haptics)
         case .folders:
             let groups = Dictionary(grouping: songs) { $0.folderName.isEmpty ? "Music" : $0.folderName }
                 .sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
-            groupedLibraryView(groups: groups, systemImage: "folder.fill", metrics: m, haptics: haptics)
+            groupedLibraryView(groups: groups, kind: .folders, systemImage: "folder.fill", metrics: m, haptics: haptics)
         case .playlists:
             playlistsTabView(metrics: m, haptics: haptics)
         }
@@ -444,6 +459,7 @@ struct ExploreScreen: View {
 
     private func groupedLibraryView(
         groups: [(key: String, value: [TrackModel])],
+        kind: LibraryTab,
         systemImage: String,
         metrics m: SoraLayoutMetrics,
         haptics: HapticIntensity
@@ -456,7 +472,7 @@ struct ExploreScreen: View {
                         SoraHaptics.perform(haptics, weight: 0.4)
                         withAnimation(.easeInOut(duration: 0.22)) {
                             selectedGroupTitle = group.key
-                            selectedGroupTracks = group.value
+                            selectedGroupKind = kind
                         }
                     } label: {
                         HStack(spacing: 14) {
@@ -522,7 +538,7 @@ struct ExploreScreen: View {
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 selectedGroupTitle = nil
-                                selectedGroupTracks = []
+                                selectedGroupKind = nil
                             }
                         } label: {
                             Text("← Back")
@@ -1015,8 +1031,8 @@ private struct FannedCardStackView: View {
                                             )
                                         )
                                     SoraCoverArt(coverPath: song.coverPath, maxPixelSize: 220, placeholderIconSize: 24)
+                                        .frame(width: thumbSize - (isActiveSong ? 5 : 4), height: thumbSize - (isActiveSong ? 5 : 4))
                                         .clipShape(Circle())
-                                        .padding(isActiveSong ? 2.5 : 2)
                                         .rotationEffect(.degrees(angle))
                                     Circle()
                                         .fill(palette.background)
@@ -1034,8 +1050,19 @@ private struct FannedCardStackView: View {
                                     .font(.system(size: artistSize))
                                     .foregroundStyle(isCenterSlot ? palette.textSecondary : palette.textMuted)
                                     .lineLimit(1)
-                                if isCenterSlot && !song.album.isEmpty {
-                                    Text(song.album)
+                                if isCenterSlot {
+                                    let subLine: String = {
+                                        if !song.album.isEmpty { return song.album }
+                                        let fmt = song.format.isEmpty ? "AUDIO" : song.format.uppercased()
+                                        if song.sampleRate > 0 {
+                                            let khz = song.sampleRate % 1000 == 0
+                                                ? "\(song.sampleRate / 1000)"
+                                                : String(format: "%.1f", Double(song.sampleRate) / 1000.0)
+                                            return "\(fmt) · \(khz)kHz"
+                                        }
+                                        return fmt
+                                    }()
+                                    Text(subLine)
                                         .font(.system(size: max(11, artistSize - 2)))
                                         .foregroundStyle(palette.textMuted)
                                         .lineLimit(1)
@@ -1197,8 +1224,8 @@ private struct TrackListView: View {
                                                     )
                                                 )
                                             SoraCoverArt(coverPath: song.coverPath, maxPixelSize: 160, placeholderIconSize: 18)
+                                                .frame(width: metrics.listCoverSize - 2, height: metrics.listCoverSize - 2)
                                                 .clipShape(Circle())
-                                                .padding(2)
                                                 .rotationEffect(.degrees(angle))
                                             Circle()
                                                 .fill(palette.background)
@@ -1217,7 +1244,10 @@ private struct TrackListView: View {
                                         .font(.system(size: min(17, max(14, 15 * metrics.scale)), weight: .bold))
                                         .foregroundStyle(isActive ? accent : palette.textPrimary)
                                         .lineLimit(1)
-                                    Text(song.artist)
+                                    let subtitle = song.durationMs > 0
+                                        ? "\(song.artist) · \(formatTimeMs(song.durationMs))"
+                                        : song.artist
+                                    Text(subtitle)
                                         .font(.system(size: min(14, max(12, 12.5 * metrics.scale))))
                                         .foregroundStyle(palette.textSecondary)
                                         .lineLimit(1)

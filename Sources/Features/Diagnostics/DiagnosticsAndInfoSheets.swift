@@ -385,12 +385,20 @@ struct AudioStreamInfoSheet: View {
         let srLabel = sr > 0 ? (sr % 1000 == 0 ? "\(sr / 1000) kHz" : String(format: "%.1f kHz", Double(sr) / 1000.0)) : "Native"
         let bdLabel = bd > 0 ? "\(bd)-bit" : "16-bit"
 
+        let fileName = track.filePath.isEmpty ? "—" : URL(fileURLWithPath: track.filePath).lastPathComponent
+        let durationLabel = track.durationMs > 0 ? formatTimeMs(track.durationMs) : "—"
+
         let rows: [(String, String)] = [
+            ("TITLE", track.title),
+            ("ARTIST", track.artist),
+            ("ALBUM", track.album.isEmpty ? "—" : track.album),
+            ("DURATION", durationLabel),
             ("SOURCE FORMAT", "\(ext) Audio"),
             ("SAMPLE RATE", srLabel),
             ("BIT DEPTH", bdLabel),
             ("CHANNELS", ch == 1 ? "Mono (1ch)" : "Stereo (\(ch)ch)"),
-            ("AUDIO ROUTING", isBitPerfect ? "Bit-Perfect CoreAudio" : "DSP Native")
+            ("AUDIO ROUTING", isBitPerfect ? "Bit-Perfect CoreAudio" : "DSP Native"),
+            ("FILE", fileName)
         ]
 
         GeometryReader { geo in
@@ -417,15 +425,17 @@ struct AudioStreamInfoSheet: View {
 
                         VStack(spacing: 10) {
                             ForEach(rows, id: \.0) { label, value in
-                                HStack {
+                                HStack(spacing: 12) {
                                     Text(label)
                                         .font(.system(size: 10, weight: .bold))
                                         .tracking(1.0)
                                         .foregroundStyle(palette.textSecondary)
-                                    Spacer()
+                                    Spacer(minLength: 8)
                                     Text(value)
                                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                                         .foregroundStyle(label == "AUDIO ROUTING" && isBitPerfect ? palette.accentEmerald : palette.textPrimary)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.trailing)
                                 }
                                 .padding(.horizontal, 18)
                                 .padding(.vertical, 14)

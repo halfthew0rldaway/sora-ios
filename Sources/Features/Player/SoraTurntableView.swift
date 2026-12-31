@@ -206,18 +206,69 @@ struct SoraTurntableView: View {
 
                 // Elevated Paper-Textured Center Album Art Label
                 let labelSize = discSize * 0.39
+                let artInnerSize = max(24, labelSize - 5)
                 ZStack {
-                    SoraCoverArt(
-                        coverPath: song.coverPath,
-                        maxPixelSize: 384,
-                        placeholderIconSize: 24
-                    )
-                    .id("\(song.id)_\(song.coverPath)")
-                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                    .clipShape(Circle())
-                    .padding(2.5)
-                    .background(Circle().fill(Color(hex: 0xF8FAFC)))
-                    .overlay(Circle().stroke(Color(hex: 0x1A1D22), lineWidth: 2.5))
+                    Circle()
+                        .fill(Color(hex: 0xF8FAFC))
+                        .frame(width: labelSize, height: labelSize)
+
+                    if !song.coverPath.isEmpty {
+                        SoraCoverArt(
+                            coverPath: song.coverPath,
+                            maxPixelSize: 384,
+                            placeholderIconSize: max(18, labelSize * 0.24)
+                        )
+                        .frame(width: artInnerSize, height: artInnerSize)
+                        .clipShape(Circle())
+                        .id("\(song.id)_\(song.coverPath)")
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    } else {
+                        // Editorial Vinyl Paper Center Label when track has no cover art
+                        ZStack {
+                            Circle()
+                                .fill(
+                                    RadialGradient(
+                                        colors: isDark
+                                            ? [Color(hex: 0x262B36), Color(hex: 0x1A1E26)]
+                                            : [Color(hex: 0xF7F4EC), Color(hex: 0xE7E1D3)],
+                                        center: .center,
+                                        startRadius: 2,
+                                        endRadius: artInnerSize * 0.52
+                                    )
+                                )
+                            Circle()
+                                .stroke(accent.opacity(0.45), lineWidth: 1.5)
+                                .padding(max(4, artInnerSize * 0.06))
+
+                            VStack(spacing: 2) {
+                                Text((song.format.isEmpty ? "AUDIO" : song.format).uppercased())
+                                    .font(.system(size: max(6.5, labelSize * 0.068), weight: .black, design: .monospaced))
+                                    .tracking(0.8)
+                                    .foregroundStyle(accent)
+                                    .lineLimit(1)
+                                Spacer(minLength: spindleSize + 6)
+                                Text(song.title)
+                                    .font(.system(size: max(7.5, labelSize * 0.082), weight: .heavy))
+                                    .foregroundStyle(isDark ? Color(hex: 0xF3F6FA) : Color(hex: 0x1F2937))
+                                    .lineLimit(1)
+                                    .padding(.horizontal, max(6, labelSize * 0.12))
+                                Text(song.artist)
+                                    .font(.system(size: max(6.5, labelSize * 0.068), weight: .medium))
+                                    .foregroundStyle(isDark ? Color(hex: 0x94A3B8) : Color(hex: 0x6B7280))
+                                    .lineLimit(1)
+                                    .padding(.horizontal, max(8, labelSize * 0.15))
+                            }
+                            .padding(.vertical, max(7, labelSize * 0.11))
+                        }
+                        .frame(width: artInnerSize, height: artInnerSize)
+                        .clipShape(Circle())
+                        .id("\(song.id)_label")
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    }
+
+                    Circle()
+                        .stroke(Color(hex: 0x1A1D22), lineWidth: 2.5)
+                        .frame(width: labelSize, height: labelSize)
 
                     // Subtle paper ring depression around spindle
                     Circle()
@@ -237,6 +288,7 @@ struct SoraTurntableView: View {
                         .frame(width: spindleSize, height: spindleSize)
                 }
                 .frame(width: labelSize, height: labelSize)
+                .clipShape(Circle())
                 .rotationEffect(.degrees(vinylAngleDeg.truncatingRemainder(dividingBy: 360)))
                 .shadow(color: .black.opacity(0.55), radius: 4, x: 0, y: 2)
                 .animation(.easeInOut(duration: 0.28), value: song.id)

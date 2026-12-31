@@ -10,13 +10,31 @@ enum SoraImageCache {
         return c
     }()
 
+    private static let lock = NSLock()
+    private static var versions: [String: UInt64] = [:]
+
+    static func version(for path: String) -> UInt64 {
+        guard !path.isEmpty else { return 0 }
+        lock.lock()
+        let v = versions[path] ?? 0
+        lock.unlock()
+        return v
+    }
+
+    static func invalidate(path: String) {
+        guard !path.isEmpty else { return }
+        lock.lock()
+        versions[path, default: 0] &+= 1
+        lock.unlock()
+        for size in [128, 160, 180, 200, 220, 240, 384, 512, 640] {
+            cache.removeObject(forKey: "\(path)|\(size)" as NSString)
+        }
+    }
+
     static func image(forPath path: String, maxPixelSize: CGFloat) -> UIImage? {
         guard !path.isEmpty else { return nil }
         let key = "\(path)|\(Int(maxPixelSize))" as NSString
-        if let cached = cache.object(forKey: key) {
-            return cached
-        }
-        return nil
+        return cache.object(forKey: key)
     }
 
     static func loadAsync(path: String, maxPixelSize: CGFloat) async -> UIImage? {
@@ -48,21 +66,35 @@ enum SoraImageCache {
     }
 }
 
-/// Async-decoded album artwork view with intentional Sora vinyl fallback (never flashes raw gray blocks).
+/// Async-decoded album artwork view with strict frame containment (center-crops non-square covers
+/// without ever shifting parent layout) and zero wrong-track cover flashing.
 struct SoraCoverArt: View {
     @Environment(\.soraPalette) private var palette
     let coverPath: String
     var maxPixelSize: CGFloat = 240
     var placeholderIconSize: CGFloat = 22
 
+    @State private var loadedKey: String = ""
     @State private var loadedImage: UIImage? = nil
 
     var body: some View {
+        let ver = SoraImageCache.version(for: coverPath)
+        let requestKey = "\(coverPath)|\(Int(maxPixelSize))|\(ver)"
+        let displayImage: UIImage? = {
+            if coverPath.isEmpty { return nil }
+            if loadedKey == requestKey, let img = loadedImage { return img }
+            return SoraImageCache.image(forPath: coverPath, maxPixelSize: maxPixelSize)
+        }()
+
         Group {
-            if let img = loadedImage ?? SoraImageCache.image(forPath: coverPath, maxPixelSize: maxPixelSize) {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFill()
+            if let img = displayImage {
+                Color.clear
+                    .overlay {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                    .clipped()
             } else {
                 ZStack {
                     LinearGradient(
@@ -78,11 +110,19 @@ struct SoraCoverArt: View {
                 }
             }
         }
-        .task(id: coverPath) {
+        .task(id: requestKey) {
             if coverPath.isEmpty {
                 loadedImage = nil
+                loadedKey = requestKey
+            } else if let cached = SoraImageCache.image(forPath: coverPath, maxPixelSize: maxPixelSize) {
+                loadedImage = cached
+                loadedKey = requestKey
             } else {
-                loadedImage = await SoraImageCache.loadAsync(path: coverPath, maxPixelSize: maxPixelSize)
+                let decoded = await SoraImageCache.loadAsync(path: coverPath, maxPixelSize: maxPixelSize)
+                if !Task.isCancelled {
+                    loadedImage = decoded
+                    loadedKey = requestKey
+                }
             }
         }
     }

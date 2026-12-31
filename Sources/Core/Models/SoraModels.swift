@@ -17,8 +17,61 @@ struct TrackModel: Identifiable, Codable, Hashable, Equatable, Sendable {
     var playCount: Int = 0
     var lastPlayedAtMs: Int64 = 0
 
+    init(
+        id: String,
+        title: String,
+        artist: String,
+        album: String = "",
+        durationMs: Int64 = 0,
+        filePath: String = "",
+        coverPath: String = "",
+        format: String = "",
+        sampleRate: Int = 0,
+        bitDepth: Int = 0,
+        channels: Int = 2,
+        folderName: String = "",
+        isFavorite: Bool = false,
+        playCount: Int = 0,
+        lastPlayedAtMs: Int64 = 0
+    ) {
+        self.id = id
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.durationMs = durationMs
+        self.filePath = filePath
+        self.coverPath = coverPath
+        self.format = format
+        self.sampleRate = sampleRate
+        self.bitDepth = bitDepth
+        self.channels = channels
+        self.folderName = folderName
+        self.isFavorite = isFavorite
+        self.playCount = playCount
+        self.lastPlayedAtMs = lastPlayedAtMs
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "Untitled"
+        artist = try c.decodeIfPresent(String.self, forKey: .artist) ?? "Unknown Artist"
+        album = try c.decodeIfPresent(String.self, forKey: .album) ?? ""
+        durationMs = try c.decodeIfPresent(Int64.self, forKey: .durationMs) ?? 0
+        filePath = try c.decodeIfPresent(String.self, forKey: .filePath) ?? ""
+        coverPath = try c.decodeIfPresent(String.self, forKey: .coverPath) ?? ""
+        format = try c.decodeIfPresent(String.self, forKey: .format) ?? ""
+        sampleRate = try c.decodeIfPresent(Int.self, forKey: .sampleRate) ?? 0
+        bitDepth = try c.decodeIfPresent(Int.self, forKey: .bitDepth) ?? 0
+        channels = try c.decodeIfPresent(Int.self, forKey: .channels) ?? 2
+        folderName = try c.decodeIfPresent(String.self, forKey: .folderName) ?? ""
+        isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        playCount = try c.decodeIfPresent(Int.self, forKey: .playCount) ?? 0
+        lastPlayedAtMs = try c.decodeIfPresent(Int64.self, forKey: .lastPlayedAtMs) ?? 0
+    }
+
     var isHiRes: Bool {
-        sampleRate > 48_000 || bitDepth >= 24 || ["flac", "wav", "alac", "aiff", "aif"].contains(format.lowercased())
+        sampleRate > 48_000 || bitDepth >= 24 || ["flac", "wav", "alac", "aiff", "aif", "dsf", "dff", "wv"].contains(format.lowercased())
     }
 }
 
@@ -218,6 +271,8 @@ struct PlaylistModel: Identifiable, Codable, Equatable, Sendable {
 }
 
 struct UserPreferences: Codable, Equatable, Sendable {
+    static let currentMetadataSchemaVersion = 2
+
     var folderBookmark: Data? = nil
     var isBitPerfect: Bool = false
     var shuffleMode: ShuffleMode = .off
@@ -232,6 +287,28 @@ struct UserPreferences: Codable, Equatable, Sendable {
     var activeIndex: Int = 0
     var lastPositionMs: Int64 = 0
     var volume: Float = 0.75
+    var metadataSchemaVersion: Int = 0
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        folderBookmark = try c.decodeIfPresent(Data.self, forKey: .folderBookmark)
+        isBitPerfect = try c.decodeIfPresent(Bool.self, forKey: .isBitPerfect) ?? false
+        shuffleMode = try c.decodeIfPresent(ShuffleMode.self, forKey: .shuffleMode) ?? .off
+        repeatMode = try c.decodeIfPresent(RepeatMode.self, forKey: .repeatMode) ?? .off
+        hapticIntensity = try c.decodeIfPresent(HapticIntensity.self, forKey: .hapticIntensity) ?? .strong
+        themeMode = try c.decodeIfPresent(SoraThemeMode.self, forKey: .themeMode) ?? .light
+        sortOrder = try c.decodeIfPresent(SortOrder.self, forKey: .sortOrder) ?? .titleAsc
+        eqGains10 = try c.decodeIfPresent([Float].self, forKey: .eqGains10) ?? Array(repeating: 0.0, count: 10)
+        eqTenBandMode = try c.decodeIfPresent(Bool.self, forKey: .eqTenBandMode) ?? false
+        preampDb = try c.decodeIfPresent(Float.self, forKey: .preampDb) ?? 0.0
+        stereoWidth = try c.decodeIfPresent(Float.self, forKey: .stereoWidth) ?? 1.0
+        activeIndex = try c.decodeIfPresent(Int.self, forKey: .activeIndex) ?? 0
+        lastPositionMs = try c.decodeIfPresent(Int64.self, forKey: .lastPositionMs) ?? 0
+        volume = try c.decodeIfPresent(Float.self, forKey: .volume) ?? 0.75
+        metadataSchemaVersion = try c.decodeIfPresent(Int.self, forKey: .metadataSchemaVersion) ?? 0
+    }
 }
 
 struct SoraToastEvent: Identifiable, Equatable, Sendable {

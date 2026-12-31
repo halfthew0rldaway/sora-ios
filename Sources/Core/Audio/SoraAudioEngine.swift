@@ -26,6 +26,7 @@ final class SoraAudioEngine {
     // Seamless fallback player if AVAudioFile/AVAudioEngine rejects a quirky file format
     private var fallbackPlayer: AVPlayer? = nil
     private var fallbackEndObserver: NSObjectProtocol? = nil
+    private var fallbackStatusObservation: NSKeyValueObservation? = nil
     private var usingFallback: Bool = false
 
     private var currentFile: AVAudioFile?
@@ -106,6 +107,16 @@ final class SoraAudioEngine {
         }
     }
 
+    /// Updates Lock Screen / Control Center metadata & cover art live when background
+    /// enrichment finishes extracting tags/artwork for the currently loaded track.
+    func refreshTrackMetadata(_ track: TrackModel) {
+        feederQueue.async { [weak self] in
+            guard let self, self.currentTrack?.id == track.id else { return }
+            self.currentTrack = track
+            self.publishStateLocked(updateNowPlaying: true)
+        }
+    }
+
     // MARK: - Playback Control
 
     func loadAndPlay(track: TrackModel, startPositionMs: Int64 = 0, autoPlay: Bool = true) {
@@ -120,6 +131,7 @@ final class SoraAudioEngine {
             guard let self else { return }
             guard let track = self.currentTrack else { return }
             if self.usingFallback, let fp = self.fallbackPlayer {
+                if self.isPlayingState && fp.timeControlStatus == .playing { return }
                 do {
                     try self.activateSession(preferredRate: self.fileSampleRate)
                     fp.volume = self.isBitPerfect ? 1.0 : self.volume
@@ -132,6 +144,7 @@ final class SoraAudioEngine {
                 }
                 return
             }
+            if self.isPlayingState && self.playerNode.isPlaying { return }
             if self.currentFile == nil {
                 self.loadTrackLocked(track: track, startPositionMs: self.lastKnownPositionMs, autoPlay: true)
                 return
@@ -343,11 +356,13 @@ final class SoraAudioEngine {
 
             try activateSession(preferredRate: fileSampleRate)
 
-            // Use a clean standard non-interleaved Float32 format without quirky embedded channel layouts
-            // (some FLAC/ALAC files embed channel layouts that trigger kAudioUnitErr_FormatNotSupported -10868!)
+            // Use a clean standard non-interleaved Float32 mono/stereo format without quirky embedded
+            // channel layouts (some FLAC/ALAC files embed channel layouts or 5.1 surround layouts
+            // that trigger kAudioUnitErr_FormatNotSupported -10868 in AVAudioUnitEQ!)
+            let outputChannels = AVAudioChannelCount(min(2, max(1, fileChannels)))
             let cleanFormat = AVAudioFormat(
                 standardFormatWithSampleRate: fileSampleRate,
-                channels: AVAudioChannelCount(fileChannels)
+                channels: outputChannels
             ) ?? procFmt
 
             engine.stop()
@@ -359,7 +374,8 @@ final class SoraAudioEngine {
             applyDspLocked()
 
             let startFrame = AVAudioFramePosition((Double(max(0, startPositionMs)) / 1000.0) * fileSampleRate)
-            let safeStart = min(max(0, startFrame), max(0, file.length - 1))
+            let maxStart = max(0, file.length - min(1024, file.length))
+            let safeStart = min(max(0, startFrame), maxStart)
             file.framePosition = safeStart
             baseFrameOffset = safeStart
 
@@ -437,6 +453,22 @@ final class SoraAudioEngine {
                 }
             }
 
+            fallbackStatusObservation = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
+                guard let self, observedItem.status == .failed else { return }
+                let errText = observedItem.error?.localizedDescription ?? "Unsupported codec on iOS"
+                self.feederQueue.async {
+                    guard token == self.playToken else { return }
+                    self.isPlayingState = false
+                    self.stopProgressTimerOnMain()
+                    SoraCrashLogger.logRuntimeIssue(context: "AVPlayer.statusFailed", message: "\(track.title) [.\(track.format)]: \(errText)")
+                    self.publishStateLocked(updateNowPlaying: true)
+                    DispatchQueue.main.async {
+                        let ext = track.format.uppercased().isEmpty ? "AUDIO" : track.format.uppercased()
+                        self.onRouteNotice?("iOS cannot decode .\(ext) natively — try FLAC, ALAC, WAV, AIFF, M4A, or MP3")
+                    }
+                }
+            }
+
             if startPositionMs > 0 {
                 let cm = CMTime(seconds: Double(startPositionMs) / 1000.0, preferredTimescale: 1000)
                 fp.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
@@ -466,6 +498,8 @@ final class SoraAudioEngine {
     }
 
     private func cleanupFallbackPlayerLocked() {
+        fallbackStatusObservation?.invalidate()
+        fallbackStatusObservation = nil
         if let obs = fallbackEndObserver {
             NotificationCenter.default.removeObserver(obs)
             fallbackEndObserver = nil
@@ -505,14 +539,38 @@ final class SoraAudioEngine {
             return false
         }
 
-        // Copy samples into cleanFormat buffer when the file embedded a non-standard channelLayout
+        // Fold down multichannel (>2ch surround) to stereo OR strip quirky embedded channelLayouts
         let scheduleBuf: AVAudioPCMBuffer
-        if readBuffer.format.channelLayout != nil && targetFormat.channelLayout == nil,
-           let cleanBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: readBuffer.frameLength),
+        let srcChCount = Int(readBuffer.format.channelCount)
+        let dstChCount = Int(targetFormat.channelCount)
+        if srcChCount > 2 && dstChCount == 2,
+           let stereoBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: readBuffer.frameLength),
            let srcCh = readBuffer.floatChannelData,
-           let dstCh = cleanBuf.floatChannelData {
+           let dstCh = stereoBuf.floatChannelData {
             let frames = Int(readBuffer.frameLength)
-            let chCount = Int(min(readBuffer.format.channelCount, targetFormat.channelCount))
+            stereoBuf.frameLength = readBuffer.frameLength
+            let dstL = dstCh[0]
+            let dstR = dstCh[1]
+            let fl = srcCh[0]
+            let fr = srcCh[1]
+            let fc: UnsafeMutablePointer<Float>? = srcChCount >= 3 ? srcCh[2] : nil
+            let bl: UnsafeMutablePointer<Float>? = srcChCount >= 5 ? srcCh[4] : (srcChCount == 4 ? srcCh[2] : nil)
+            let br: UnsafeMutablePointer<Float>? = srcChCount >= 6 ? srcCh[5] : (srcChCount == 4 ? srcCh[3] : nil)
+            let norm: Float = (fc != nil && bl != nil) ? 0.52 : 0.65
+            for i in 0..<frames {
+                let c: Float = (fc != nil) ? (fc![i] * 0.7071) : 0.0
+                let sl: Float = (bl != nil) ? (bl![i] * 0.7071) : 0.0
+                let srVal: Float = (br != nil) ? (br![i] * 0.7071) : 0.0
+                dstL[i] = max(-1.0, min(1.0, (fl[i] + c + sl) * norm))
+                dstR[i] = max(-1.0, min(1.0, (fr[i] + c + srVal) * norm))
+            }
+            scheduleBuf = stereoBuf
+        } else if readBuffer.format.channelLayout != nil && targetFormat.channelLayout == nil,
+                  let cleanBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: readBuffer.frameLength),
+                  let srcCh = readBuffer.floatChannelData,
+                  let dstCh = cleanBuf.floatChannelData {
+            let frames = Int(readBuffer.frameLength)
+            let chCount = min(srcChCount, dstChCount)
             cleanBuf.frameLength = readBuffer.frameLength
             for c in 0..<chCount {
                 dstCh[c].update(from: srcCh[c], count: frames)

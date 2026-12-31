@@ -22,8 +22,10 @@ struct PlayerScreen: View {
         let haptics = viewModel.prefs.hapticIntensity
 
         if let song = queueState.activeTrack {
-            let durationMs = song.durationMs > 0 ? song.durationMs : (playback.durationMs > 0 ? playback.durationMs : 165_000)
-            let progress = Float(min(1.0, max(0.0, Double(playback.positionMs) / Double(max(1, durationMs)))))
+            let durationMs = playback.durationMs > 0 ? playback.durationMs : (song.durationMs > 0 ? song.durationMs : 0)
+            let progress: Float = durationMs > 0
+                ? Float(min(1.0, max(0.0, Double(playback.positionMs) / Double(durationMs))))
+                : 0.0
 
             GeometryReader { geo in
                 let m = SoraLayoutMetrics(width: geo.size.width, height: geo.size.height)
@@ -195,6 +197,8 @@ struct PlayerScreen: View {
             return (song.album.isEmpty ? "AUDIOPHILE EDITION" : song.album.uppercased())
         }()
 
+        let artistAlbumText = song.album.isEmpty ? song.artist : "\(song.artist) · \(song.album)"
+
         return VStack(spacing: 4) {
             Text(song.title)
                 .font(.system(size: m.playerTitleSize, weight: .bold))
@@ -202,7 +206,7 @@ struct PlayerScreen: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .multilineTextAlignment(.center)
-            Text(song.artist)
+            Text(artistAlbumText)
                 .font(.system(size: m.playerArtistSize, weight: .medium))
                 .foregroundStyle(palette.textSecondary)
                 .lineLimit(1)
@@ -371,7 +375,7 @@ struct PlayerScreen: View {
                 viewModel.seekToFraction(frac)
             }
 
-            Text("\(formatTimeMs(playback.positionMs)) / \(formatTimeMs(durationMs))")
+            Text("\(formatTimeMs(playback.positionMs)) / \(durationMs > 0 ? formatTimeMs(durationMs) : "--:--")")
                 .font(.system(size: min(13, max(10.5, 11.5 * m.scale)), weight: .bold, design: .monospaced))
                 .tracking(1.4)
                 .foregroundStyle(palette.textPrimary)

@@ -148,9 +148,39 @@ final class SoraViewModel: ObservableObject {
         }
         hasInitialized = true
 
-        // Auto-scan local Sora Documents folder or persisted external folder if library is empty
+        // Auto-scan if library is empty; otherwise run one-time v2.0.5 binary metadata upgrade
+        // (or targeted self-healing) so every track gets crisp embedded artwork & real tags.
+        let needsSchemaUpgrade = loadedPrefs.metadataSchemaVersion < UserPreferences.currentMetadataSchemaVersion
         if rawTracks.isEmpty {
             await scanAvailableDirectories(silent: true)
+            if prefs.metadataSchemaVersion < UserPreferences.currentMetadataSchemaVersion {
+                prefs.metadataSchemaVersion = UserPreferences.currentMetadataSchemaVersion
+                savePrefsAsync()
+            }
+        } else if needsSchemaUpgrade || rawTracks.contains(where: { LibraryScanner.needsEnrichment($0) }) {
+            Task { await healLibraryMetadataInBackground(forceAll: needsSchemaUpgrade) }
+        }
+    }
+
+    private func healLibraryMetadataInBackground(forceAll: Bool = false) async {
+        guard !isScanning else { return }
+        let snapshot = rawTracks
+        let healed = await LibraryScanner.healMissingMetadata(tracks: snapshot, forceAll: forceAll)
+        if forceAll && prefs.metadataSchemaVersion < UserPreferences.currentMetadataSchemaVersion {
+            prefs.metadataSchemaVersion = UserPreferences.currentMetadataSchemaVersion
+            savePrefsAsync()
+        }
+        guard healed != rawTracks else { return }
+
+        rawTracks = healed
+        recomputeSortedLibrary()
+        await SoraStore.shared.saveTracks(healed)
+
+        let byId = Dictionary(uniqueKeysWithValues: healed.map { ($0.id, $0) })
+        queueState = QueueManager.patchMetadata(state: queueState, updatesById: byId)
+        persistQueueDebounced(queueState)
+        if let active = queueState.activeTrack {
+            engine.refreshTrackMetadata(active)
         }
     }
 
@@ -196,8 +226,10 @@ final class SoraViewModel: ObservableObject {
             }.value
             isScanning = false
             if result.imported.isEmpty {
-                if result.skippedNonAudio > 0 {
-                    showToast("No supported audio files selected (FLAC, WAV, ALAC, AIFF, MP3, M4A)")
+                if result.skippedArchives > 0 {
+                    showToast("Tap .zip archives in the Files app to unzip first, then choose the folder")
+                } else if result.skippedNonAudio > 0 {
+                    showToast("No supported audio files selected")
                 } else {
                     showToast("Could not import selected audio files")
                 }
@@ -214,7 +246,7 @@ final class SoraViewModel: ObservableObject {
             importPlaylistFromM3U(url)
             return
         }
-        guard LibraryScanner.audioExtensions.contains(ext) else { return }
+        guard LibraryScanner.isSupportedAudioFile(url: url) else { return }
         Task {
             let result = await Task.detached(priority: .userInitiated) {
                 LibraryScanner.importAudioFiles([url])
@@ -269,10 +301,15 @@ final class SoraViewModel: ObservableObject {
                 persistQueueDebounced(updated)
                 if !playbackState.isPlaying, let active = updated.activeTrack {
                     engine.loadAndPlay(track: active, startPositionMs: 0, autoPlay: false)
+                } else if let active = updated.activeTrack {
+                    engine.refreshTrackMetadata(active)
                 }
             } else {
                 let byId = Dictionary(uniqueKeysWithValues: sorted.map { ($0.id, $0) })
                 queueState = QueueManager.patchMetadata(state: queueState, updatesById: byId)
+                if let active = queueState.activeTrack {
+                    engine.refreshTrackMetadata(active)
+                }
             }
 
             if !silent {
